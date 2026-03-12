@@ -1,0 +1,2645 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ゲストハウス管理</title>
+  <style>
+    /* ── Design tokens ── */
+    :root {
+      --accent:        #4f63d2;
+      --accent-light:  #eef0fc;
+      --accent-hover:  #3b4fb8;
+      --danger:        #e53e3e;
+      --danger-light:  #fff5f5;
+      --text-primary:  #1e2433;
+      --text-secondary:#64748b;
+      --text-muted:    #94a3b8;
+      --border:        #e8eaed;
+      --bg:            #f4f5f8;
+      --card:          #ffffff;
+      --done-border:   #c8d0da;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Meiryo', sans-serif;
+      background: var(--bg);
+      color: var(--text-primary);
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ── Header ── */
+    header {
+      background: #1e2433;
+      color: white;
+      padding: 15px 20px;
+      text-align: center;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    /* ── Sync bar ── */
+    .sync-bar {
+      background: #252d3d;
+      color: rgba(255,255,255,0.65);
+      font-size: 11px;
+      padding: 5px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .sync-bar-left { display: flex; align-items: center; gap: 6px; }
+    .sync-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+    .sync-dot.syncing { background: #f6ad55; animation: pulse 1s infinite; }
+    .sync-dot.error   { background: var(--danger); }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+    @keyframes spin   { to { transform: rotate(360deg); } }
+    .spinning { display: inline-block; animation: spin 1s linear infinite; }
+
+    /* ── Nav ── */
+    nav {
+      display: flex;
+      align-items: stretch;
+      background: #252d3d;
+      border-bottom: 1px solid #333d52;
+    }
+    nav .main-btn {
+      flex: 1;
+      padding: 11px 8px;
+      background: none;
+      border: none;
+      color: rgba(255,255,255,0.5);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: all 0.15s;
+      white-space: nowrap;
+      letter-spacing: 0.02em;
+      text-align: center;
+    }
+    nav .main-btn.active { color: white; border-bottom-color: var(--accent); }
+    nav .main-btn:hover  { color: rgba(255,255,255,0.85); }
+    .hamburger-btn {
+      flex: 0 0 44px;
+      background: none;
+      border: none;
+      border-left: 1px solid #333d52;
+      border-bottom: 2px solid transparent;
+      color: rgba(255,255,255,0.5);
+      font-size: 18px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s;
+    }
+    .hamburger-btn.active { color: white; border-bottom-color: var(--accent); }
+    .hamburger-btn:hover  { color: rgba(255,255,255,0.85); }
+    /* Hamburger dropdown */
+    .hamburger-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 190;
+    }
+    .hamburger-overlay.open { display: block; }
+    .hamburger-menu {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 210px;
+      background: #1e2433;
+      border-left: 1px solid #333d52;
+      border-bottom: 1px solid #333d52;
+      border-radius: 0 0 0 10px;
+      box-shadow: -4px 4px 16px rgba(0,0,0,0.3);
+      overflow: hidden;
+    }
+    .hamburger-item {
+      display: block;
+      width: 100%;
+      padding: 14px 20px;
+      background: none;
+      border: none;
+      border-bottom: 1px solid #2a3347;
+      color: rgba(255,255,255,0.65);
+      font-size: 13px;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.12s, color 0.12s;
+      letter-spacing: 0.02em;
+    }
+    .hamburger-item:last-child { border-bottom: none; }
+    .hamburger-item:hover { background: #2a3347; color: white; }
+    .hamburger-item.active { color: white; background: #2a3347; border-left: 3px solid var(--accent); padding-left: 17px; }
+
+    /* ── Layout ── */
+    .tab-content { display: none; padding: 16px; max-width: 640px; margin: 0 auto; }
+    .tab-content.active { display: block; }
+
+    /* ── Cards ── */
+    .card {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
+    }
+    .card h2 {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 14px;
+      color: var(--text-primary);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+      letter-spacing: 0.02em;
+    }
+
+    /* ── Form elements ── */
+    .form-group { margin-bottom: 12px; }
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 5px;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+    input[type="text"],
+    input[type="datetime-local"],
+    input[type="time"],
+    input[type="date"],
+    input[type="number"],
+    select,
+    textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+      color: var(--text-primary);
+      background: #f8f9fb;
+      transition: border-color 0.15s, background 0.15s;
+      -webkit-appearance: none;
+      font-family: inherit;
+    }
+    input[type="number"] { -moz-appearance: textfield; }
+    textarea { resize: vertical; font-size: 12px; font-family: monospace; min-height: 120px; }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+      background: white;
+    }
+
+    /* ── Buttons ── */
+    .btn {
+      display: inline-block;
+      padding: 10px 18px;
+      border: none;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s;
+      text-align: center;
+      letter-spacing: 0.02em;
+    }
+    .btn-primary  { background: var(--accent); color: white; width: 100%; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-red      { background: var(--danger); color: white; font-size: 11px; padding: 5px 10px; border-radius: 6px; }
+    .btn-red:hover{ background: #c53030; }
+    .btn-gray     { background: #f1f3f5; color: var(--text-secondary); font-size: 12px; padding: 6px 12px; border: 1px solid var(--border); }
+    .btn-gray:hover { background: #e8eaed; }
+    .btn-line     { background: #06c755; color: white; font-size: 11px; padding: 5px 10px; border-radius: 6px; }
+    .btn-line:hover { background: #05b54c; }
+    .btn-orange   { background: var(--accent); color: white; font-size: 13px; padding: 10px 18px; }
+    .btn-orange:hover { background: var(--accent-hover); }
+    .btn-green    { background: var(--accent); color: white; font-size: 12px; padding: 6px 12px; }
+    .btn-sync {
+      background: transparent;
+      color: rgba(255,255,255,0.6);
+      border: 1px solid rgba(255,255,255,0.2);
+      font-size: 11px;
+      padding: 3px 10px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-weight: 600;
+      transition: all 0.15s;
+    }
+    .btn-sync:hover { background: rgba(255,255,255,0.1); color: white; }
+    .btn-sync:disabled { opacity: 0.4; cursor: default; }
+
+    /* ── Dashboard summary ── */
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .summary-card {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 14px 12px;
+      text-align: center;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    }
+    .summary-card .num { font-size: 26px; font-weight: 800; line-height: 1; color: var(--text-primary); }
+    .summary-card .lbl { font-size: 10px; color: var(--text-muted); margin-top: 5px; letter-spacing: 0.04em; text-transform: uppercase; }
+    .num-red  { color: var(--danger) !important; }
+    .num-blue { color: var(--accent) !important; }
+    .num-green{ color: var(--text-secondary) !important; }
+
+    /* ── Section title ── */
+    .section-title {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+      margin-top: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+    }
+
+    /* ── Task card (dashboard) ── */
+    .task-item {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 13px 14px;
+      margin-bottom: 8px;
+      border-left: 3px solid var(--border);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .task-item.unassigned { border-left-color: var(--danger); background: var(--danger-light); }
+    .task-item.completed  { border-left-color: var(--border); opacity: 0.6; }
+    .task-item.cleaning   { border-left-color: #b0b8c8; }
+    .task-item.checkin    { border-left-color: var(--accent); }
+    .task-item.cleaning.unassigned,
+    .task-item.checkin.unassigned { border-left-color: var(--danger); }
+
+    .task-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; gap: 8px; }
+    .task-type-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.03em; }
+    .badge-cleaning { background: #f1f3f5; color: var(--text-secondary); }
+    .badge-checkin  { background: var(--accent-light); color: var(--accent); }
+    .task-guest     { font-size: 14px; font-weight: 700; color: var(--text-primary); }
+    .task-datetime  { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+    .task-datetime span { margin-right: 10px; }
+    .unassigned-warning { font-size: 10px; color: var(--danger); font-weight: 700; margin-bottom: 5px; }
+    .task-assignee-row  { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+    .task-assignee-row input { flex: 1; padding: 7px 10px; border: 1.5px solid var(--border); border-radius: 7px; font-size: 13px; }
+    .task-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+
+    /* ── Reservation list ── */
+    .reservation-item {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 8px;
+      border-left: 3px solid var(--accent);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .reservation-guest { font-size: 15px; font-weight: 700; color: var(--text-primary); margin-bottom: 5px; }
+    .reservation-info  { font-size: 12px; color: var(--text-secondary); line-height: 1.8; }
+    .reservation-actions { margin-top: 10px; display: flex; gap: 8px; }
+
+    /* ── Modal ── */
+    .modal-overlay {
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,0.45); z-index: 200;
+      align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: var(--card); border-radius: 14px;
+      padding: 20px; width: 100%; max-width: 480px;
+      max-height: 80vh; overflow-y: auto;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.2);
+    }
+    .modal h3 { font-size: 15px; font-weight: 700; color: var(--text-primary); margin-bottom: 12px; }
+    .line-message {
+      background: #f8f9fb; border: 1.5px solid var(--border); border-radius: 8px;
+      padding: 14px; font-size: 13px; line-height: 1.8;
+      white-space: pre-wrap; word-break: break-word;
+      color: var(--text-primary); margin-bottom: 14px;
+    }
+    .modal-actions { display: flex; gap: 8px; }
+
+    /* ── Filter bar ── */
+    .filter-bar { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+    .filter-btn {
+      padding: 5px 13px; border-radius: 20px;
+      border: 1.5px solid var(--border); background: var(--card);
+      font-size: 12px; font-weight: 600; cursor: pointer;
+      color: var(--text-secondary); transition: all 0.15s;
+    }
+    .filter-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
+
+    /* ── Toast ── */
+    .toast {
+      position: fixed; bottom: 20px; left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: #1e2433; color: white;
+      padding: 10px 20px; border-radius: 20px;
+      font-size: 13px; font-weight: 600; z-index: 999;
+      transition: transform 0.25s ease; white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* ── Checkbox ── */
+    .check-label { display: flex; align-items: center; gap: 5px; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; }
+    .check-label input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent); }
+
+    /* ── Empty state ── */
+    .empty-state { text-align: center; padding: 40px 20px; color: var(--text-muted); font-size: 13px; }
+
+    /* ── iCal info box ── */
+    .info-box {
+      background: #f8f9fb; border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px 14px;
+      font-size: 12px; color: var(--text-secondary);
+      line-height: 1.7; margin-bottom: 14px;
+    }
+    .info-box strong { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 700; color: var(--text-primary); }
+
+    .platform-tabs {
+      display: flex; gap: 0; margin-bottom: 14px;
+      border-radius: 8px; overflow: hidden; border: 1.5px solid var(--border);
+    }
+    .platform-tab {
+      flex: 1; padding: 9px; background: #f8f9fb;
+      border: none; font-size: 13px; font-weight: 600;
+      cursor: pointer; color: var(--text-secondary); transition: all 0.15s;
+    }
+    .platform-tab.active { background: var(--accent); color: white; }
+
+    .time-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .time-row .form-group { margin-bottom: 0; }
+
+    /* ── Preview events ── */
+    .preview-event {
+      background: var(--card); border-radius: 8px; padding: 11px 14px; margin-bottom: 7px;
+      border-left: 3px solid var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+      display: flex; gap: 10px; align-items: flex-start;
+    }
+    .preview-event.duplicate { border-left-color: var(--border); opacity: 0.65; }
+    .preview-event-info { flex: 1; }
+    .preview-event-name  { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+    .preview-event-dates { font-size: 11px; color: var(--text-secondary); margin-top: 3px; line-height: 1.6; }
+    .dup-badge { font-size: 10px; background: #f1f3f5; color: var(--text-muted); padding: 1px 7px; border-radius: 10px; margin-left: 6px; font-weight: 600; }
+
+    /* ── Source badge ── */
+    .source-badge { font-size: 10px; padding: 2px 7px; border-radius: 4px; font-weight: 700; letter-spacing: 0.02em; }
+    .source-airbnb  { background: #f1f3f5; color: var(--text-secondary); }
+    .source-booking { background: #f1f3f5; color: var(--text-secondary); }
+    .source-other   { background: #f1f3f5; color: var(--text-secondary); }
+
+    .import-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
+
+    /* ── URL list ── */
+    .url-item {
+      background: var(--card); border-radius: 8px; padding: 12px 14px; margin-bottom: 8px;
+      border-left: 3px solid var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+    }
+    .url-item-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .url-item-label  { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+    .url-item-url    { font-size: 10px; color: var(--text-muted); word-break: break-all; margin: 4px 0; font-family: monospace; }
+    .url-item-meta   { font-size: 11px; color: var(--text-secondary); margin-top: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .sync-result-ok  { color: var(--accent); font-weight: 700; }
+    .sync-result-err { color: var(--danger); font-weight: 700; }
+    .url-actions     { display: flex; gap: 6px; align-items: center; }
+
+    .url-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+
+    /* ── Collapsible ── */
+    .collapsible-header { display: flex; justify-content: space-between; align-items: center; cursor: pointer; padding: 4px 0; }
+    .collapsible-header h2 { margin-bottom: 0; border: none; padding: 0; }
+    .collapse-arrow { font-size: 11px; color: var(--text-muted); transition: transform 0.2s; }
+    .collapse-arrow.open { transform: rotate(180deg); }
+    .collapsible-body { margin-top: 14px; }
+
+    /* ── View switcher ── */
+    .view-switcher {
+      display: flex; background: var(--card);
+      border-radius: 10px; padding: 3px; margin-bottom: 12px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06); gap: 3px;
+    }
+    .view-btn { flex: 1; padding: 8px; border: none; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; color: var(--text-muted); background: none; transition: all 0.15s; letter-spacing: 0.02em; }
+    .view-btn.active { background: var(--accent); color: white; }
+
+    /* ── Case card ── */
+    .case-card {
+      background: var(--card);
+      border-radius: 12px;
+      margin-bottom: 10px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
+      border: 1.5px solid var(--border);
+      overflow: hidden;
+      transition: border-color 0.15s;
+    }
+    .case-card.status-unassigned { border-color: var(--danger); }
+    .case-card.status-assigned   { border-color: var(--border); }
+    .case-card.status-done       { border-color: var(--done-border); opacity: 0.72; }
+
+    .case-header { display: flex; justify-content: space-between; align-items: flex-start; padding: 13px 14px 10px; gap: 8px; border-bottom: 1px solid var(--border); }
+    .case-header-left { flex: 1; min-width: 0; }
+    .case-guest-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .case-guest-name { font-size: 16px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.01em; }
+
+    /* Days badge — minimal */
+    .case-days-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px; white-space: nowrap; }
+    .days-past    { background: #f1f3f5; color: var(--text-muted); }
+    .days-today   { background: var(--accent-light); color: var(--accent); }
+    .days-soon    { background: var(--danger-light); color: var(--danger); }
+    .days-near    { background: #f1f3f5; color: var(--text-secondary); }
+    .days-future  { background: #f1f3f5; color: var(--text-secondary); }
+
+    /* Guest count row */
+    .case-guest-count { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
+
+    /* Task rows */
+    .case-task-row { padding: 10px 14px; border-bottom: 1px solid #f4f5f8; }
+    .case-task-row.task-unassigned { background: var(--danger-light); }
+    .case-task-row.task-done { background: #f0fdf4; opacity: 0.75; }
+    .case-task-top { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; flex-wrap: wrap; }
+    .case-task-dt  { font-size: 12px; color: var(--text-secondary); flex: 1; min-width: 0; }
+    .case-task-assignee { display: flex; align-items: center; gap: 6px; }
+    .case-task-assignee input { flex: 1; padding: 6px 10px; border: 1.5px solid var(--border); border-radius: 7px; font-size: 13px; background: #f8f9fb; }
+    .case-task-assignee input:focus { outline: none; border-color: var(--accent); background: white; }
+    .case-task-unassigned-warn { font-size: 10px; color: var(--danger); font-weight: 700; margin-bottom: 5px; letter-spacing: 0.02em; }
+
+    .case-footer { padding: 9px 14px; display: flex; gap: 8px; align-items: center; background: #f8f9fb; border-top: 1px solid var(--border); }
+    .case-progress { flex: 1; font-size: 11px; color: var(--text-muted); }
+    .progress-bar-wrap { background: #e8eaed; border-radius: 3px; height: 3px; margin-top: 4px; overflow: hidden; }
+    .progress-bar-fill { height: 100%; border-radius: 3px; background: var(--accent); transition: width 0.3s; }
+    .progress-bar-fill.full { background: #6b7a8d; }
+
+    /* Inline date edit */
+    .case-dates-edit { padding: 8px 14px 10px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 5px; }
+    .case-dt-row { display: flex; align-items: center; gap: 8px; }
+    .case-dt-label { font-size: 10px; font-weight: 700; color: var(--text-muted); width: 30px; flex-shrink: 0; text-align: right; text-transform: uppercase; letter-spacing: 0.04em; }
+    .case-dt-row input[type="datetime-local"] { flex: 1; padding: 5px 8px; border: 1.5px solid var(--border); border-radius: 7px; font-size: 12px; min-width: 0; background: #f8f9fb; color: var(--text-primary); }
+    .case-dt-row input[type="datetime-local"]:focus { outline: none; border-color: var(--accent); background: white; }
+
+    /* Guest count edit (in case card) */
+    .case-pax-row { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
+    .pax-group { display: flex; align-items: center; gap: 6px; }
+    .pax-group label { font-size: 11px; color: var(--text-muted); text-transform: none; letter-spacing: 0; margin: 0; font-weight: 600; white-space: nowrap; }
+    .pax-group input[type="number"] { width: 56px; padding: 5px 8px; font-size: 13px; text-align: center; }
+
+    /* ── Calendar (weekly grid) ── */
+    .cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; background: var(--card); border-radius: 10px; padding: 8px 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+    .cal-nav-title { font-size: 15px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.01em; }
+    .cal-nav-btn { background: #f1f3f5; border: none; color: var(--text-secondary); font-size: 15px; width: 30px; height: 30px; border-radius: 7px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-weight: 700; transition: background 0.15s; }
+    .cal-nav-btn:hover { background: var(--accent-light); color: var(--accent); }
+    .cal-legend { display: flex; gap: 14px; font-size: 11px; color: var(--text-muted); margin-bottom: 8px; padding: 0 2px; flex-wrap: wrap; }
+    .cal-legend-item { display: flex; align-items: center; gap: 4px; }
+    .cal-legend-dot  { width: 10px; height: 10px; border-radius: 3px; }
+    .cal-outer { background: var(--card); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); overflow: hidden; }
+
+    /* Grid header (Mon–Sun) */
+    .cal-grid-header { display: grid; grid-template-columns: repeat(7, 1fr); background: #f4f5f8; border-bottom: 1px solid var(--border); }
+    .cal-hd-cell { text-align: center; padding: 7px 2px; font-size: 10px; font-weight: 700; color: var(--text-muted); letter-spacing: 0.06em; text-transform: uppercase; }
+    .cal-hd-cell.hd-sat { color: var(--accent); }
+    .cal-hd-cell.hd-sun { color: #e53e3e; }
+
+    /* Week row */
+    .cal-week-row { display: grid; grid-template-columns: repeat(7, 1fr); position: relative; border-bottom: 1px solid var(--border); }
+
+    /* Day cell */
+    .cal-date-cell { border-right: 1px solid var(--border); padding: 5px 6px 2px; min-height: 56px; background: var(--card); }
+    .cal-date-cell:last-child { border-right: none; }
+    .cal-date-cell.is-sat { background: #fafbff; }
+    .cal-date-cell.is-sun { background: #fafbff; }
+    .cal-date-cell.other-month { background: #f8f9fb; }
+    .cal-date-cell.other-month .cal-date-num { color: var(--text-muted); opacity: 0.45; }
+
+    .cal-date-num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 22px; height: 22px; border-radius: 50%;
+      font-size: 12px; font-weight: 700; color: var(--text-secondary);
+    }
+    .cal-date-cell.is-today .cal-date-num { background: var(--accent); color: white; }
+    .cal-date-cell.is-sat .cal-date-num { color: var(--accent); }
+    .cal-date-cell.is-sun .cal-date-num { color: #e53e3e; }
+
+    /* Band segments — positioned directly in .cal-week-row */
+    .cal-band-seg {
+      position: absolute; display: flex; align-items: center;
+      padding: 0 5px; cursor: pointer; overflow: hidden;
+      transition: filter 0.12s;
+      height: 18px; font-size: 9px; font-weight: 700;
+      white-space: nowrap; color: var(--text-primary);
+      border-width: 1.5px; border-style: solid;
+    }
+    .cal-band-seg:hover { filter: brightness(0.92); }
+    .cal-band-seg .seg-name { overflow: hidden; text-overflow: ellipsis; }
+
+    .cal-empty { text-align: center; padding: 36px 20px; color: var(--text-muted); font-size: 13px; }
+
+
+    /* ── Settings tab ── */
+    .settings-section { margin-bottom: 16px; }
+    .gs-status {
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 14px; border-radius: 8px;
+      font-size: 12px; font-weight: 600; margin-bottom: 12px;
+      border: 1.5px solid var(--border); background: #f8f9fb;
+    }
+    .gs-status.connected  { background: #f0fdf4; border-color: #a7f3d0; color: #065f46; }
+    .gs-status.syncing    { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+    .gs-status.error      { background: var(--danger-light); border-color: #fca5a5; color: #991b1b; }
+    .gs-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+    .gs-dot.connected  { background: #10b981; }
+    .gs-dot.syncing    { background: #f59e0b; animation: pulse 1s infinite; }
+    .gs-dot.error      { background: var(--danger); }
+
+    @media (max-width: 400px) {
+      .summary-card .num { font-size: 22px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ===== PASSWORD OVERLAY ===== -->
+<div id="pw-overlay" style="position:fixed;inset:0;background:#1e2433;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;">
+  <div style="background:white;border-radius:18px;padding:36px 28px;width:100%;max-width:320px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.4);">
+    <div style="font-size:24px;font-weight:900;color:#1e2433;letter-spacing:-0.02em;margin-bottom:6px;">ゲストハウス管理</div>
+    <div style="font-size:13px;color:#94a3b8;margin-bottom:28px;">パスワードを入力してください</div>
+    <input type="password" id="pw-input" placeholder="パスワード"
+      style="width:100%;padding:13px 14px;border:1.5px solid #e8eaed;border-radius:10px;font-size:16px;text-align:center;margin-bottom:10px;font-family:inherit;letter-spacing:0.05em;outline:none;transition:border-color 0.15s;"
+      onfocus="this.style.borderColor='#4f63d2'" onblur="this.style.borderColor='#e8eaed'"
+      onkeydown="if(event.key==='Enter')checkPassword()">
+    <div id="pw-error" style="color:#e53e3e;font-size:12px;font-weight:600;margin-bottom:10px;display:none;">パスワードが違います</div>
+    <button onclick="checkPassword()"
+      style="width:100%;padding:13px;background:#4f63d2;color:white;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;letter-spacing:0.02em;">
+      ログイン
+    </button>
+  </div>
+</div>
+
+<header>ゲストハウス管理</header>
+
+<div class="sync-bar" id="sync-bar">
+  <div class="sync-bar-left">
+    <div class="sync-dot idle" id="sync-dot"></div>
+    <span id="sync-bar-msg">iCal未設定</span>
+  </div>
+  <button class="btn-sync" onclick="syncAll(true)" id="sync-all-btn" style="padding:3px 10px;font-size:11px;">更新</button>
+</div>
+
+<nav>
+  <button class="main-btn active" onclick="showTab('dashboard')">ダッシュボード</button>
+  <button class="main-btn" onclick="showTab('reservation')">予約登録</button>
+  <button class="main-btn" onclick="showTab('tasks')">タスク一覧</button>
+  <button class="hamburger-btn" id="hamburger-btn" onclick="toggleHamburger(event)">&#9776;</button>
+</nav>
+<div class="hamburger-overlay" id="hamburger-overlay" onclick="closeHamburger()">
+  <div class="hamburger-menu" onclick="event.stopPropagation()">
+    <button class="hamburger-item" id="hmenu-reservations" onclick="showTab('reservations')">予約一覧</button>
+    <button class="hamburger-item" id="hmenu-ical"         onclick="showTab('ical')">カレンダー連携</button>
+    <button class="hamburger-item" id="hmenu-staff"        onclick="showTab('staff')">スタッフ</button>
+    <button class="hamburger-item" id="hmenu-settings"     onclick="showTab('settings')">設定</button>
+  </div>
+</div>
+
+<!-- DASHBOARD -->
+<div id="tab-dashboard" class="tab-content active">
+  <div class="summary-grid">
+    <div class="summary-card">
+      <div class="num num-red" id="sum-unassigned">0</div>
+      <div class="lbl">未担当</div>
+    </div>
+    <div class="summary-card">
+      <div class="num num-blue" id="sum-pending">0</div>
+      <div class="lbl">未完了</div>
+    </div>
+    <div class="summary-card">
+      <div class="num num-green" id="sum-done">0</div>
+      <div class="lbl">完了済</div>
+    </div>
+  </div>
+
+  <div class="section-title">担当未定タスク（要対応）</div>
+  <div id="dashboard-unassigned"></div>
+
+  <div class="section-title" style="margin-top:16px;">本日・直近のタスク</div>
+  <div id="dashboard-upcoming"></div>
+</div>
+
+<!-- iCAL IMPORT -->
+<div id="tab-ical" class="tab-content">
+
+  <!-- URL管理 -->
+  <div class="card">
+    <h2>iCal URL登録（自動同期）</h2>
+
+    <div class="info-box">
+      アプリを開くたびに自動で最新予約を取り込みます。<br>
+      AirbnbやBooking.comのiCal URLを登録してください。
+    </div>
+
+    <!-- URL追加フォーム -->
+    <div class="url-form-grid">
+      <div class="form-group" style="grid-column:1/-1">
+        <label>名前（例：Airbnb 渋谷物件）</label>
+        <input type="text" id="url-label" placeholder="物件名・プラットフォーム名など">
+      </div>
+      <div class="form-group">
+        <label>プラットフォーム</label>
+        <select id="url-platform">
+          <option value="airbnb">Airbnb</option>
+          <option value="booking">Booking.com</option>
+          <option value="other">その他</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>チェックイン時刻</label>
+        <input type="time" id="url-checkin-time" value="15:00" step="600">
+      </div>
+      <div class="form-group">
+        <label>チェックアウト時刻</label>
+        <input type="time" id="url-checkout-time" value="11:00" step="600">
+      </div>
+      <div class="form-group">
+        <label>清掃開始時刻</label>
+        <input type="time" id="url-cleaning-time" value="11:00" step="600">
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label>iCal URL（https://...）</label>
+        <input type="text" id="url-value" placeholder="https://www.airbnb.com/calendar/ical/...">
+      </div>
+    </div>
+    <button class="btn btn-primary" onclick="addIcalUrl()">URLを登録して今すぐ同期</button>
+
+    <!-- 登録済みURLリスト -->
+    <div id="url-list" style="margin-top:16px;"></div>
+  </div>
+
+  <!-- URLの取得方法 -->
+  <div class="card">
+    <div class="collapsible-header" onclick="toggleCollapse('url-guide')">
+      <h2 style="font-size:14px;color:#718096;">iCal URLの取得方法</h2>
+      <span class="collapse-arrow" id="url-guide-arrow">▼</span>
+    </div>
+    <div class="collapsible-body" id="url-guide-body" style="display:none;">
+      <div class="info-box" style="background:#fff5f5;border-color:#fed7d7;color:#742a2a;margin-bottom:10px;">
+        <strong>Airbnb</strong>
+        1. ホスト管理画面 → 「カレンダー」<br>
+        2. 「カレンダーを同期」→「カレンダーをエクスポート」<br>
+        3. 表示されたURLをコピーして上に貼り付け
+      </div>
+      <div class="info-box" style="background:#ebf8ff;border-color:#bee3f8;color:#2c5282;">
+        <strong>Booking.com</strong>
+        1. エクストラネット → 「予約」→「iCalインポート/エクスポート」<br>
+        2. 「iCalエクスポート」のURLをコピーして上に貼り付け
+      </div>
+    </div>
+  </div>
+
+  <!-- 手動貼り付け（折りたたみ） -->
+  <div class="card">
+    <div class="collapsible-header" onclick="toggleCollapse('paste-section')">
+      <h2 style="font-size:14px;color:#718096;">手動貼り付けで取り込む</h2>
+      <span class="collapse-arrow" id="paste-section-arrow">▼</span>
+    </div>
+    <div class="collapsible-body" id="paste-section-body" style="display:none;">
+      <div class="time-row" style="margin-bottom:12px;">
+        <div class="form-group">
+          <label>チェックイン</label>
+          <input type="time" id="ical-checkin-time" value="15:00" step="600">
+        </div>
+        <div class="form-group">
+          <label>チェックアウト</label>
+          <input type="time" id="ical-checkout-time" value="11:00" step="600">
+        </div>
+        <div class="form-group">
+          <label>清掃開始</label>
+          <input type="time" id="ical-cleaning-time" value="11:00" step="600">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>iCalテキストを貼り付け</label>
+        <textarea id="ical-input" placeholder="BEGIN:VCALENDAR&#10;...&#10;END:VCALENDAR"></textarea>
+      </div>
+      <button class="btn btn-primary" onclick="parseAndPreviewIcal()">読み込んでプレビュー</button>
+    </div>
+  </div>
+
+  <!-- Preview -->
+  <div id="ical-preview" style="display:none;">
+    <div class="section-title">取り込みプレビュー</div>
+    <div id="ical-preview-list"></div>
+    <div class="import-actions">
+      <button class="btn btn-orange" onclick="importIcalEvents()">選択した予約を取り込む</button>
+      <span id="ical-select-count" style="font-size:13px;color:#718096;"></span>
+    </div>
+  </div>
+</div>
+
+<!-- RESERVATION FORM -->
+<div id="tab-reservation" class="tab-content">
+  <div class="card">
+    <h2>新規予約登録</h2>
+    <div class="form-group">
+      <label>ゲスト名</label>
+      <input type="text" id="f-guest" placeholder="例：田中様">
+    </div>
+    <div class="form-group">
+      <label>チェックイン日時（15:00〜20:00）</label>
+      <div style="display:flex;gap:6px;">
+        <input type="date" id="f-checkin-date" style="flex:1;">
+        <select id="f-checkin-time" style="width:90px;"></select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>チェックアウト日時</label>
+      <div style="display:flex;gap:6px;">
+        <input type="date" id="f-checkout-date" style="flex:1;" onchange="onFormCheckoutChange()">
+        <select id="f-checkout-time" style="width:90px;"></select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>清掃開始（10:00〜14:00）</label>
+      <div style="display:flex;gap:6px;">
+        <input type="date" id="f-cleaning-date" style="flex:1;">
+        <select id="f-cleaning-time" style="width:90px;"></select>
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;margin-bottom:12px;">
+      <div class="form-group" style="flex:1;margin-bottom:0;">
+        <label>大人</label>
+        <input type="number" id="f-adults" value="1" min="0" max="20">
+      </div>
+      <div class="form-group" style="flex:1;margin-bottom:0;">
+        <label>子供</label>
+        <input type="number" id="f-children" value="0" min="0" max="20">
+      </div>
+    </div>
+    <button class="btn btn-primary" onclick="registerReservation()">予約を登録してタスク自動生成</button>
+  </div>
+</div>
+
+<!-- TASKS -->
+<div id="tab-tasks" class="tab-content">
+  <!-- View switcher -->
+  <div class="view-switcher">
+    <button class="view-btn active" id="view-btn-list" onclick="switchTasksView('list')">一覧ビュー</button>
+    <button class="view-btn" id="view-btn-calendar" onclick="switchTasksView('calendar')">カレンダービュー</button>
+  </div>
+
+  <!-- LIST VIEW -->
+  <div id="tasks-list-view">
+    <div class="filter-bar">
+      <button class="filter-btn active" onclick="filterCases('all', this)">すべて</button>
+      <button class="filter-btn" onclick="filterCases('unassigned', this)">担当未定</button>
+      <button class="filter-btn" onclick="filterCases('incomplete', this)">未完了</button>
+      <button class="filter-btn" onclick="filterCases('done', this)">完了済</button>
+    </div>
+    <div id="case-list"></div>
+  </div>
+
+  <!-- CALENDAR VIEW -->
+  <div id="tasks-calendar-view" style="display:none;">
+    <div class="cal-nav">
+      <button class="cal-nav-btn" onclick="calMove(-1)">&#8249;</button>
+      <span class="cal-nav-title" id="cal-nav-title"></span>
+      <button class="cal-nav-btn" onclick="calMove(1)">&#8250;</button>
+    </div>
+    <div class="cal-legend">
+      <div class="cal-legend-item"><div class="cal-legend-dot" style="background:#c7d2fe;border:1.5px solid #4f63d2;"></div>宿泊</div>
+      <div class="cal-legend-item"><div class="cal-legend-dot" style="background:#f1f3f5;border:1.5px solid #9ca3af;"></div>清掃</div>
+      <div class="cal-legend-item"><div class="cal-legend-dot" style="background:#bbf7d0;border:1.5px solid #16a34a;"></div>CI</div>
+      <div class="cal-legend-item"><div class="cal-legend-dot" style="background:#fecaca;border:1.5px solid #e53e3e;"></div>未担当</div>
+      <div class="cal-legend-item"><div class="cal-legend-dot" style="background:#e5e7eb;border:1.5px solid #9ca3af;"></div>完了</div>
+    </div>
+    <div class="cal-outer">
+      <div class="cal-scroll">
+        <div id="cal-body"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- RESERVATIONS LIST -->
+<div id="tab-reservations" class="tab-content">
+  <div id="reservation-list"></div>
+</div>
+
+<!-- STAFF -->
+<div id="tab-staff" class="tab-content">
+  <h2 style="font-size:16px;font-weight:700;margin-bottom:14px;">スタッフ管理</h2>
+  <div style="background:var(--card);border-radius:12px;padding:16px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,0.06);">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <div id="staff-photo-preview" style="width:48px;height:48px;border-radius:50%;background:#e5e7eb;display:flex;align-items:center;justify-content:center;font-size:20px;overflow:hidden;flex-shrink:0;">👤</div>
+      <input type="text" id="staff-name-input" placeholder="スタッフ名" style="flex:1;min-width:120px;padding:8px 10px;border:1.5px solid var(--border);border-radius:8px;font-size:14px;">
+      <label style="padding:7px 12px;background:var(--bg);border:1.5px solid var(--border);border-radius:8px;font-size:13px;cursor:pointer;white-space:nowrap;">
+        写真を選択
+        <input type="file" id="staff-photo-input" accept="image/*" style="display:none;" onchange="previewStaffPhoto(this)">
+      </label>
+      <button class="btn btn-primary" onclick="addStaff()" style="white-space:nowrap;">追加</button>
+    </div>
+  </div>
+  <div id="staff-list"></div>
+</div>
+
+<!-- SETTINGS -->
+<div id="tab-settings" class="tab-content">
+
+  <!-- GS sync status -->
+  <div class="gs-status" id="gs-status-bar">
+    <div class="gs-dot" id="gs-dot"></div>
+    <span id="gs-status-msg">未接続 — Google スプレッドシート未設定</span>
+  </div>
+
+  <!-- Google Sheets 連携 -->
+  <div class="card">
+    <h2>メンバー共有（Google スプレッドシート連携）</h2>
+    <div class="info-box">
+      Google Apps Script を使うと、予約・タスクのデータを<strong>複数デバイスで共有</strong>できます。<br>
+      Googleアカウントがあれば<strong>無料</strong>で利用できます。
+    </div>
+
+    <div class="form-group">
+      <label>Apps Script Web App URL</label>
+      <input type="text" id="gs-url-input" placeholder="https://script.google.com/macros/s/...">
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:12px;">
+      <button class="btn btn-primary" style="flex:1;" onclick="connectGS()">接続・同期</button>
+      <button class="btn btn-gray" onclick="disconnectGS()">切断</button>
+    </div>
+
+    <div class="collapsible-header" onclick="toggleCollapse('gs-guide')">
+      <h2 style="font-size:13px;color:var(--text-muted);">設定手順（クリックで展開）</h2>
+      <span class="collapse-arrow" id="gs-guide-arrow">▼</span>
+    </div>
+    <div class="collapsible-body" id="gs-guide-body" style="display:none;">
+      <div class="info-box" style="margin-bottom:8px;">
+        <strong>① Google スプレッドシートを新規作成</strong>
+        Google ドライブで新しいスプレッドシートを作成し、シート名を <code style="background:#f1f3f5;padding:1px 5px;border-radius:3px;">data</code> に変更する<br><br>
+        <strong>② Apps Script を開く</strong>
+        スプレッドシートのメニュー「拡張機能」→「Apps Script」<br><br>
+        <strong>③ 以下のコードを貼り付けて保存</strong>
+      </div>
+      <textarea readonly style="width:100%;min-height:160px;font-size:11px;font-family:monospace;background:#1e2433;color:#a8d8a8;border:none;border-radius:8px;padding:12px;resize:none;" onclick="this.select()">const SHEET='data';
+function doGet(){
+  const s=SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET);
+  const v=s.getRange('A1').getValue();
+  const d=v?JSON.parse(v):{reservations:[],tasks:[]};
+  return ContentService.createTextOutput(JSON.stringify(d)).setMimeType(ContentService.MimeType.JSON);
+}
+function doPost(e){
+  const s=SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET);
+  s.getRange('A1').setValue(e.postData.contents);
+  return ContentService.createTextOutput('OK');
+}</textarea>
+      <div class="info-box" style="margin-top:8px;margin-bottom:0;">
+        <strong>④ デプロイ</strong>
+        「デプロイ」→「新しいデプロイ」→「種類: ウェブアプリ」<br>
+        実行ユーザー: 「自分」、アクセス: <strong>「全員」</strong> に設定してデプロイ<br><br>
+        <strong>⑤ URLをコピーしてここに貼り付け</strong>
+        「ウェブアプリのURL」をコピーして上の入力欄に貼り付け→「接続・同期」
+      </div>
+    </div>
+  </div>
+
+  <!-- パスワード変更 -->
+  <div class="card">
+    <h2>パスワード変更</h2>
+    <div class="form-group">
+      <label>現在のパスワード</label>
+      <input type="password" id="pw-current" placeholder="現在のパスワード">
+    </div>
+    <div class="form-group">
+      <label>新しいパスワード</label>
+      <input type="password" id="pw-new" placeholder="新しいパスワード">
+    </div>
+    <div class="form-group">
+      <label>新しいパスワード（確認）</label>
+      <input type="password" id="pw-confirm" placeholder="もう一度入力">
+    </div>
+    <button class="btn btn-primary" onclick="changePassword()">パスワードを変更する</button>
+  </div>
+
+  <!-- バックアップ -->
+  <div class="card">
+    <h2>データ バックアップ / 復元</h2>
+    <div style="display:flex;gap:8px;margin-bottom:10px;">
+      <button class="btn btn-primary" style="flex:1;" onclick="exportData()">JSONでエクスポート</button>
+      <button class="btn btn-gray" style="flex:1;" onclick="document.getElementById('import-file').click()">JSONをインポート</button>
+      <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importData(event)">
+    </div>
+    <p style="font-size:11px;color:var(--text-muted);">エクスポートしたファイルを他のデバイスでインポートするとデータを移行できます。</p>
+  </div>
+</div>
+
+<!-- LINE Modal -->
+<div class="modal-overlay" id="line-modal">
+  <div class="modal">
+    <h3>LINEグループ依頼メッセージ</h3>
+    <div class="line-message" id="line-message-text"></div>
+    <div class="modal-actions">
+      <button class="btn btn-line" onclick="copyLineMessage()">コピー</button>
+      <button class="btn btn-gray" onclick="closeModal()">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ==================== DATA ====================
+function loadData() {
+  return {
+    reservations: JSON.parse(localStorage.getItem('gh_reservations') || '[]'),
+    tasks: JSON.parse(localStorage.getItem('gh_tasks') || '[]')
+  };
+}
+function loadStaff() {
+  return JSON.parse(localStorage.getItem('gh_staff') || '[]');
+}
+function saveStaff(staff) {
+  localStorage.setItem('gh_staff', JSON.stringify(staff));
+  if (gsUrl) postToGS({ ...loadData(), staff });
+}
+function staffSelectHtml(selectedName) {
+  const staff = loadStaff();
+  let opts = '<option value="">（未定）</option>';
+  staff.forEach(s => {
+    opts += `<option value="${escHtml(s.name)}"${s.name === selectedName ? ' selected' : ''}>${escHtml(s.name)}</option>`;
+  });
+  return opts;
+}
+function staffAvatarHtml(name, size) {
+  size = size || 28;
+  const staff = loadStaff();
+  const s = staff.find(x => x.name === name);
+  if (s && s.photo) {
+    return `<img src="${s.photo}" style="width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;flex-shrink:0;" title="${escHtml(name)}">`;
+  }
+  return `<span style="width:${size}px;height:${size}px;border-radius:50%;background:#c7d2fe;display:inline-flex;align-items:center;justify-content:center;font-size:${Math.round(size*0.45)}px;font-weight:700;color:#4338ca;flex-shrink:0;" title="${escHtml(name)}">${escHtml(name.slice(0,1))}</span>`;
+}
+
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+// ==================== TAB ====================
+const MAIN_TABS = ['dashboard', 'reservation', 'tasks'];
+const HAMBURGER_TABS = ['reservations', 'ical', 'staff', 'settings'];
+
+function showTab(name) {
+  document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+
+  // Main nav buttons
+  const mainBtns = document.querySelectorAll('nav .main-btn');
+  mainBtns.forEach(b => b.classList.remove('active'));
+  const mainIdx = MAIN_TABS.indexOf(name);
+  if (mainIdx >= 0) {
+    mainBtns[mainIdx].classList.add('active');
+    document.getElementById('hamburger-btn').classList.remove('active');
+  } else {
+    document.getElementById('hamburger-btn').classList.add('active');
+  }
+
+  // Hamburger item highlight
+  HAMBURGER_TABS.forEach(t => {
+    const el = document.getElementById('hmenu-' + t);
+    if (el) el.classList.toggle('active', t === name);
+  });
+
+  closeHamburger();
+
+  if (name === 'dashboard')   renderDashboard();
+  if (name === 'tasks')       renderTasks();
+  if (name === 'reservations')renderReservations();
+  if (name === 'ical')        renderUrlList();
+  if (name === 'staff')       renderStaffList();
+  if (name === 'settings')    renderSettings();
+}
+
+function toggleHamburger(e) {
+  e.stopPropagation();
+  const overlay = document.getElementById('hamburger-overlay');
+  const isOpen = overlay.classList.contains('open');
+  if (!isOpen) {
+    // Position menu just below the nav bar
+    const nav = document.querySelector('nav');
+    const rect = nav.getBoundingClientRect();
+    const menu = overlay.querySelector('.hamburger-menu');
+    menu.style.top = rect.bottom + 'px';
+  }
+  overlay.classList.toggle('open');
+}
+function closeHamburger() {
+  document.getElementById('hamburger-overlay').classList.remove('open');
+}
+
+// ==================== REGISTER ====================
+function onFormCheckoutChange() {
+  const val = document.getElementById('f-checkout-date').value;
+  if (val) document.getElementById('f-cleaning-date').value = val;
+}
+
+// Populate time selects on page load
+function initFormTimeSelects() {
+  const ciSel = document.getElementById('f-checkin-time');
+  const coSel = document.getElementById('f-checkout-time');
+  const clSel = document.getElementById('f-cleaning-time');
+  if (ciSel) ciSel.innerHTML = ciTimeOptions('');
+  if (coSel) coSel.innerHTML = timeOptions('00:00', '23:50', '11:00');
+  if (clSel) clSel.innerHTML = timeOptions('10:00', '14:00', '11:00');
+}
+
+function registerReservation() {
+  const guest = document.getElementById('f-guest').value.trim();
+  const checkinTime = document.getElementById('f-checkin-time').value;
+  const checkin  = (document.getElementById('f-checkin-date').value || '') + 'T' + (checkinTime || '00:00');
+  const checkout = (document.getElementById('f-checkout-date').value || '') + 'T' + (document.getElementById('f-checkout-time').value || '11:00');
+  const cleaningTime = document.getElementById('f-cleaning-time').value;
+  const cleaningDate = document.getElementById('f-cleaning-date').value;
+  const adults   = parseInt(document.getElementById('f-adults').value) || 0;
+  const children = parseInt(document.getElementById('f-children').value) || 0;
+
+  if (!guest) { showToast('ゲスト名を入力してください'); return; }
+  if (!checkin) { showToast('チェックイン日時を入力してください'); return; }
+  if (!checkout) { showToast('チェックアウト日時を入力してください'); return; }
+  if (!cleaningDate) { showToast('清掃日を入力してください'); return; }
+
+  const ciErr = validateCiDt(checkin);
+  if (ciErr) { showToast('⚠ ' + ciErr); return; }
+
+  const cleaningDatetime = cleaningDate + 'T' + cleaningTime;
+  const cleaningErr = validateCleaningDt(cleaningDatetime, checkout, null);
+  if (cleaningErr) { showToast('⚠ ' + cleaningErr); return; }
+  if (cleaningTime > '14:00') { showToast('⚠ 清掃開始時間は14:00までに設定してください'); return; }
+
+  const data = loadData();
+  const resId = uid();
+
+  const reservation = {
+    id: resId,
+    guestName: guest,
+    checkInDatetime: checkin,
+    checkOutDatetime: checkout,
+    cleaningStartDatetime: cleaningDatetime,
+    adults,
+    children,
+    createdAt: new Date().toISOString()
+  };
+
+  const cleaningTask = {
+    id: uid(),
+    reservationId: resId,
+    type: 'cleaning',
+    guestName: guest,
+    scheduledDatetime: cleaningDatetime,
+    assignee: '',
+    completed: false,
+    createdAt: new Date().toISOString()
+  };
+
+  const checkinTask = {
+    id: uid(),
+    reservationId: resId,
+    type: 'checkin',
+    guestName: guest,
+    scheduledDatetime: checkin,
+    assignee: '',
+    completed: false,
+    createdAt: new Date().toISOString()
+  };
+
+  data.reservations.push(reservation);
+  data.tasks.push(cleaningTask, checkinTask);
+  saveData(data);
+
+  // Reset form
+  document.getElementById('f-guest').value = '';
+  document.getElementById('f-checkin-date').value = '';
+  document.getElementById('f-checkout-date').value = '';
+  document.getElementById('f-cleaning-date').value = '';
+  initFormTimeSelects();
+  document.getElementById('f-adults').value = '1';
+  document.getElementById('f-children').value = '0';
+
+  showToast('予約を登録し、タスクを2件作成しました');
+  showTab('dashboard');
+}
+
+// ==================== FORMAT ====================
+function isTimeTBD(dt) {
+  return !dt || dt.length <= 10 || dt.slice(11, 16) === '00:00';
+}
+function fmtDatetime(str) {
+  if (!str) return '-';
+  const d = new Date(str);
+  const M = d.getMonth() + 1;
+  const D = d.getDate();
+  const wd = ['日','月','火','水','木','金','土'][d.getDay()];
+  const h = String(d.getHours()).padStart(2, '0');
+  const m = String(d.getMinutes()).padStart(2, '0');
+  return `${M}/${D}(${wd}) ${h}:${m}`;
+}
+
+function fmtDate(str) {
+  if (!str) return '-';
+  const d = new Date(str);
+  const M = d.getMonth() + 1;
+  const D = d.getDate();
+  const wd = ['日','月','火','水','木','金','土'][d.getDay()];
+  return `${M}/${D}(${wd})`;
+}
+
+// ==================== TASK CARD ====================
+function taskCard(task, compact) {
+  const isUnassigned = !task.assignee;
+  const classes = [
+    'task-item',
+    task.type,
+    isUnassigned ? 'unassigned' : '',
+    task.completed ? 'completed' : ''
+  ].filter(Boolean).join(' ');
+
+  const badge = task.type === 'cleaning'
+    ? '<span class="task-type-badge badge-cleaning">清掃</span>'
+    : '<span class="task-type-badge badge-checkin">チェックイン</span>';
+
+  const warning = isUnassigned
+    ? '<div class="unassigned-warning">担当者未定 — 早急に担当者を設定してください</div>'
+    : '';
+
+  const assigneeVal = task.assignee || '';
+  const checkedStr = task.completed ? 'checked' : '';
+
+  return `
+    <div class="task-item ${classes}" id="task-${task.id}">
+      <div class="task-header">
+        <div>
+          ${badge}
+          <span class="task-guest">${escHtml(task.guestName)}</span>
+        </div>
+        <label class="check-label">
+          <input type="checkbox" ${checkedStr} onchange="toggleComplete('${task.id}', this.checked)">
+          完了
+        </label>
+      </div>
+      <div class="task-datetime">
+        <span>${task.type === 'cleaning' ? '清掃開始' : 'チェックイン'}：${fmtDatetime(task.scheduledDatetime)}</span>
+      </div>
+      ${warning}
+      <div class="task-assignee-row" style="display:flex;align-items:center;gap:8px;">
+        ${assigneeVal ? staffAvatarHtml(assigneeVal, 28) : ''}
+        <select style="flex:1;padding:6px 8px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;background:#f8f9fb;"
+          onchange="setAssignee('${task.id}', this.value)">
+          ${staffSelectHtml(assigneeVal)}
+        </select>
+      </div>
+      <div class="task-actions">
+        <button class="btn btn-line" onclick="showLineModal('${task.id}')">LINEメッセージ生成</button>
+        <button class="btn btn-red" onclick="deleteTask('${task.id}')">削除</button>
+      </div>
+    </div>
+  `;
+}
+
+// ==================== DASHBOARD ====================
+function renderDashboard() {
+  const data = loadData();
+  const tasks = data.tasks;
+
+  const unassigned = tasks.filter(t => !t.assignee && !t.completed);
+  const pending = tasks.filter(t => !t.completed);
+  const done = tasks.filter(t => t.completed);
+
+  document.getElementById('sum-unassigned').textContent = unassigned.length;
+  document.getElementById('sum-pending').textContent = pending.length;
+  document.getElementById('sum-done').textContent = done.length;
+
+  // Unassigned
+  const uContainer = document.getElementById('dashboard-unassigned');
+  if (unassigned.length === 0) {
+    uContainer.innerHTML = '<div class="empty-state">担当未定のタスクはありません</div>';
+  } else {
+    uContainer.innerHTML = unassigned
+      .sort((a, b) => new Date(a.scheduledDatetime) - new Date(b.scheduledDatetime))
+      .map(t => taskCard(t, true)).join('');
+  }
+
+  // Upcoming (next 7 days, not completed)
+  const now = new Date();
+  const week = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const upcoming = tasks.filter(t => {
+    if (t.completed) return false;
+    const d = new Date(t.scheduledDatetime);
+    return d >= now && d <= week;
+  }).sort((a, b) => new Date(a.scheduledDatetime) - new Date(b.scheduledDatetime));
+
+  const upContainer = document.getElementById('dashboard-upcoming');
+  if (upcoming.length === 0) {
+    upContainer.innerHTML = '<div class="empty-state">今後7日間のタスクはありません</div>';
+  } else {
+    upContainer.innerHTML = upcoming.map(t => taskCard(t, false)).join('');
+  }
+}
+
+// ==================== TASKS (NEW) ====================
+let currentCaseFilter = 'all';
+let tasksViewMode = 'list';
+let calViewStart = null; // Date: 1st of the displayed month
+
+function switchTasksView(mode) {
+  tasksViewMode = mode;
+  document.getElementById('view-btn-list').classList.toggle('active', mode === 'list');
+  document.getElementById('view-btn-calendar').classList.toggle('active', mode === 'calendar');
+  document.getElementById('tasks-list-view').style.display    = mode === 'list'     ? '' : 'none';
+  document.getElementById('tasks-calendar-view').style.display = mode === 'calendar' ? '' : 'none';
+  if (mode === 'list')     renderCaseList(currentCaseFilter);
+  if (mode === 'calendar') renderCalendar();
+}
+
+function filterCases(filter, btn) {
+  currentCaseFilter = filter;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderCaseList(filter);
+}
+
+// Called from showTab
+function renderTasks() {
+  if (tasksViewMode === 'list') renderCaseList(currentCaseFilter);
+  else renderCalendar();
+}
+
+/* ---- DAYS BADGE ---- */
+function daysBadge(checkinStr) {
+  const now  = new Date(); now.setHours(0,0,0,0);
+  const ci   = new Date(checkinStr); ci.setHours(0,0,0,0);
+  const diff = Math.round((ci - now) / 86400000);
+  if (diff < 0)  return `<span class="case-days-badge days-past">終了</span>`;
+  if (diff === 0) return `<span class="case-days-badge days-today">今日</span>`;
+  if (diff <= 2) return `<span class="case-days-badge days-soon">${diff}日後</span>`;
+  if (diff <= 7) return `<span class="case-days-badge days-near">${diff}日後</span>`;
+  return `<span class="case-days-badge days-future">${diff}日後</span>`;
+}
+
+/* ---- CASE CARD ---- */
+function caseCard(reservation, tasks) {
+  const cleaning = tasks.find(t => t.type === 'cleaning');
+  const checkin  = tasks.find(t => t.type === 'checkin');
+  const allDone       = tasks.length > 0 && tasks.every(t => t.completed);
+  const anyUnassigned = tasks.some(t => !t.assignee && !t.completed);
+  const statusClass   = allDone ? 'status-done' : anyUnassigned ? 'status-unassigned' : 'status-assigned';
+  const doneCount     = tasks.filter(t => t.completed).length;
+  const pct           = tasks.length > 0 ? Math.round(doneCount / tasks.length * 100) : 0;
+
+  const src = reservation.source || 'other';
+  const srcBadge = sourceBadge ? sourceBadge(src) : '';
+
+  const ciUnassigned = checkin && !checkin.assignee && !checkin.completed;
+  const clUnassigned = cleaning && !cleaning.assignee && !cleaning.completed;
+  const taskRowClass = (task) => !task ? '' : task.completed ? 'task-done' : (!task.assignee ? 'task-unassigned' : '');
+  const assigneeRowStyle = 'padding:5px 14px 8px;border-bottom:1px solid #f4f5f8;';
+  const inputStyle = 'flex:1;min-width:80px;padding:5px 8px;border:1.5px solid var(--border);border-radius:7px;font-size:13px;background:#f8f9fb;';
+
+  return `
+    <div class="case-card ${statusClass}" id="case-${reservation.id}">
+      <div class="case-header">
+        <div class="case-header-left">
+          <div class="case-guest-row">
+            ${srcBadge}
+            <span class="case-guest-name">${escHtml(reservation.guestName)}</span>
+            ${daysBadge(reservation.checkInDatetime)}
+          </div>
+        </div>
+        <button class="btn btn-red" style="padding:4px 10px;font-size:11px;flex-shrink:0;"
+          onclick="deleteReservation('${reservation.id}')">削除</button>
+      </div>
+      <div class="case-pax-row">
+        <div class="pax-group">
+          <label>大人</label>
+          <input type="number" min="0" max="20" value="${reservation.adults ?? 1}"
+            onchange="updateResPax('${reservation.id}', 'adults', this.value)">
+        </div>
+        <div class="pax-group">
+          <label>子供</label>
+          <input type="number" min="0" max="20" value="${reservation.children ?? 0}"
+            onchange="updateResPax('${reservation.id}', 'children', this.value)">
+        </div>
+      </div>
+      ${dtWarningsHtml(reservation)}
+      <div class="case-dates-edit">
+        <!-- 行1: CI日付・時刻 + CO日付 -->
+        <div class="case-dt-row">
+          <span class="case-dt-label">CI</span>
+          <input type="date" value="${ciDateStr(reservation.checkInDatetime)}"
+            style="flex:1;min-width:0;"
+            onchange="updateResDtPart('${reservation.id}','checkInDatetime','date',this.value)">
+          <select style="width:82px;"
+            onchange="updateResDtPart('${reservation.id}','checkInDatetime','time',this.value)">
+            ${ciTimeOptions(reservation.checkInDatetime ? reservation.checkInDatetime.slice(11,16) : '')}
+          </select>
+          <span class="case-dt-label" style="margin-left:6px;">CO</span>
+          <input type="date" value="${ciDateStr(reservation.checkOutDatetime)}"
+            style="flex:1;min-width:0;"
+            onchange="updateResDtPart('${reservation.id}','checkOutDatetime','date',this.value)">
+        </div>
+        <!-- 行2: CI担当者 + 完了 -->
+        ${checkin ? `<div class="case-task-row ${taskRowClass(checkin)}" style="${assigneeRowStyle}">
+          <div style="display:flex;align-items:center;gap:8px;">
+            ${ciUnassigned ? '<span class="case-task-unassigned-warn" style="font-size:10px;">未定</span>' : (checkin.assignee ? staffAvatarHtml(checkin.assignee, 26) : '')}
+            <select style="flex:1;padding:5px 8px;border:1.5px solid var(--border);border-radius:7px;font-size:13px;background:#f8f9fb;"
+              onchange="setAssignee('${checkin.id}', this.value)">
+              ${staffSelectHtml(checkin.assignee || '')}
+            </select>
+            <label class="check-label" style="white-space:nowrap;flex-shrink:0;">
+              <input type="checkbox" ${checkin.completed ? 'checked' : ''}
+                onchange="toggleComplete('${checkin.id}', this.checked)">完了
+            </label>
+          </div>
+        </div>` : ''}
+        <!-- 行3: 清掃日付・時刻 -->
+        <div class="case-dt-row">
+          <span class="case-dt-label">清掃</span>
+          <input type="date" value="${ciDateStr(reservation.cleaningStartDatetime)}"
+            min="${ciDateStr(reservation.checkOutDatetime)}"
+            style="flex:1;min-width:0;"
+            onchange="updateResDtPart('${reservation.id}','cleaningStartDatetime','date',this.value)">
+          <select style="width:82px;"
+            onchange="updateResDtPart('${reservation.id}','cleaningStartDatetime','time',this.value)">
+            ${timeOptions('10:00','14:00', reservation.cleaningStartDatetime ? reservation.cleaningStartDatetime.slice(11,16) : '11:00')}
+          </select>
+        </div>
+        <!-- 行4: 清掃担当者 + 完了 -->
+        ${cleaning ? `<div class="case-task-row ${taskRowClass(cleaning)}" style="${assigneeRowStyle}">
+          <div style="display:flex;align-items:center;gap:8px;">
+            ${clUnassigned ? '<span class="case-task-unassigned-warn" style="font-size:10px;">未定</span>' : (cleaning.assignee ? staffAvatarHtml(cleaning.assignee, 26) : '')}
+            <select style="flex:1;padding:5px 8px;border:1.5px solid var(--border);border-radius:7px;font-size:13px;background:#f8f9fb;"
+              onchange="setAssignee('${cleaning.id}', this.value)">
+              ${staffSelectHtml(cleaning.assignee || '')}
+            </select>
+            <label class="check-label" style="white-space:nowrap;flex-shrink:0;">
+              <input type="checkbox" ${cleaning.completed ? 'checked' : ''}
+                onchange="toggleComplete('${cleaning.id}', this.checked)">完了
+            </label>
+          </div>
+        </div>` : ''}
+      <div class="case-footer">
+        <div class="case-progress">
+          タスク ${doneCount}/${tasks.length} 完了
+          <div class="progress-bar-wrap">
+            <div class="progress-bar-fill ${pct === 100 ? 'full' : ''}" style="width:${pct}%"></div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ---- RENDER CASE LIST ---- */
+function renderCaseList(filter) {
+  const data = loadData();
+  let reservations = [...data.reservations];
+
+  // Filter
+  reservations = reservations.filter(r => {
+    const tasks = data.tasks.filter(t => t.reservationId === r.id);
+    if (filter === 'unassigned') return tasks.some(t => !t.assignee && !t.completed);
+    if (filter === 'incomplete') return tasks.some(t => !t.completed);
+    if (filter === 'done')       return tasks.length > 0 && tasks.every(t => t.completed);
+    return true;
+  });
+
+  // Sort by checkin date (ascending)
+  reservations.sort((a, b) => new Date(a.checkInDatetime) - new Date(b.checkInDatetime));
+
+  const container = document.getElementById('case-list');
+  if (reservations.length === 0) {
+    container.innerHTML = '<div class="empty-state">該当する案件がありません</div>';
+    return;
+  }
+
+  container.innerHTML = reservations.map(r => {
+    const tasks = data.tasks.filter(t => t.reservationId === r.id);
+    return caseCard(r, tasks);
+  }).join('');
+}
+
+/* ---- CALENDAR VIEW ---- */
+function calMove(direction) {
+  if (!calViewStart) initCalViewStart();
+  calViewStart = new Date(calViewStart.getFullYear(), calViewStart.getMonth() + direction, 1);
+  renderCalendar();
+}
+
+function initCalViewStart() {
+  const now = new Date();
+  calViewStart = new Date(now.getFullYear(), now.getMonth(), 1);
+}
+
+function renderCalendar() {
+  if (!calViewStart) initCalViewStart();
+
+  const data  = loadData();
+  const today = new Date(); today.setHours(0,0,0,0);
+  const year  = calViewStart.getFullYear();
+  const month = calViewStart.getMonth();
+  const WD    = ['月','火','水','木','金','土','日'];
+
+  document.getElementById('cal-nav-title').textContent = `${year}年${month + 1}月`;
+
+  const firstOfMonth = new Date(year, month, 1);
+  const dow0 = firstOfMonth.getDay();
+  const gridStart = new Date(firstOfMonth.getTime() - (dow0 === 0 ? 6 : dow0 - 1) * 86400000);
+  const lastOfMonth = new Date(year, month + 1, 0);
+  const dow1 = lastOfMonth.getDay();
+  const gridEnd = new Date(lastOfMonth.getTime() + (dow1 === 0 ? 0 : 7 - dow1) * 86400000);
+
+  const weeks = [];
+  let cur = new Date(gridStart);
+  while (cur <= gridEnd) {
+    const days = [];
+    for (let i = 0; i < 7; i++) { days.push(new Date(cur)); cur.setDate(cur.getDate() + 1); }
+    weeks.push(days);
+  }
+
+  // Fixed layout: 4 rows below the date number
+  // Row 0 & 1 → 宿泊帯 (stay bands, up to 2 lanes) — 17px
+  // Row 2     → 清掃タスク — 28px (2 lines)
+  // Row 3     → CIタスク   — 28px (2 lines)
+  const DATE_H   = 26;
+  const BAND_H   = 17;
+  const BAND_GAP = 2;
+  const SLOT     = BAND_H + BAND_GAP; // 19px per stay-band row
+  const TASK_H   = 28;               // taller for 2-line task bands
+  const TASK_SLOT = TASK_H + BAND_GAP; // 30px per task row
+  const ROW_H    = DATE_H + 2 * SLOT + 2 * TASK_SLOT + 4;
+
+  // Header
+  let html = '<div class="cal-grid-header">';
+  WD.forEach((w, i) => {
+    const cls = i === 5 ? 'hd-sat' : i === 6 ? 'hd-sun' : '';
+    html += `<div class="cal-hd-cell ${cls}">${w}</div>`;
+  });
+  html += '</div>';
+
+  weeks.forEach(days => {
+    const wsMs = days[0].getTime();
+    const weMs = days[6].getTime();
+
+    // Stay bands: reservations overlapping this week, max 2 lanes
+    const resos = data.reservations.filter(r => {
+      const ci = new Date(r.checkInDatetime);  ci.setHours(0,0,0,0);
+      const co = new Date(r.checkOutDatetime); co.setHours(0,0,0,0);
+      return co.getTime() >= wsMs && ci.getTime() <= weMs;
+    }).sort((a, b) => new Date(a.checkInDatetime) - new Date(b.checkInDatetime));
+
+    const laneEnds = [-1, -1]; // 2 fixed lanes
+    const segData = resos.map(r => {
+      const ci = new Date(r.checkInDatetime); ci.setHours(0,0,0,0);
+      const co = new Date(r.checkOutDatetime); co.setHours(0,0,0,0);
+      const segStartMs = Math.max(ci.getTime(), wsMs);
+      const segEndMs   = Math.min(co.getTime(), weMs);
+      let lane = laneEnds.findIndex(e => e < segStartMs);
+      if (lane === -1) lane = 0; // overflow into lane 0
+      laneEnds[lane] = segEndMs;
+      return { r, lane, ciMs: ci.getTime(), coMs: co.getTime(), segStartMs, segEndMs };
+    });
+
+    html += `<div class="cal-week-row" style="min-height:${ROW_H}px;">`;
+
+    // Day cells (date number only — no chips inside)
+    days.forEach((d, i) => {
+      const isToday = d.getTime() === today.getTime();
+      let cls = '';
+      if (isToday)       cls += ' is-today';
+      if (i === 5)       cls += ' is-sat';
+      if (i === 6)       cls += ' is-sun';
+      if (d.getMonth() !== month) cls += ' other-month';
+      html += `<div class="cal-date-cell${cls}" style="min-height:${ROW_H}px;"><span class="cal-date-num">${d.getDate()}</span></div>`;
+    });
+
+    // ── Row 0-1: Stay bands ──
+    segData.forEach(({ r, lane, ciMs, coMs, segStartMs, segEndMs }) => {
+      const tasks = data.tasks.filter(t => t.reservationId === r.id);
+      const allDone       = tasks.length > 0 && tasks.every(t => t.completed);
+      const anyUnassigned = tasks.some(t => !t.assignee && !t.completed);
+      const bg     = anyUnassigned ? '#fecaca' : allDone ? '#e5e7eb' : '#c7d2fe';
+      const border = anyUnassigned ? '#e53e3e' : allDone ? '#9ca3af' : '#4f63d2';
+      const startCol = Math.round((segStartMs - wsMs) / 86400000);
+      const endCol   = Math.round((segEndMs   - wsMs) / 86400000);
+      const isStart  = segStartMs === ciMs, isEnd = segEndMs === coMs;
+      const leftPct  = (startCol / 7) * 100;
+      const widthPct = ((endCol - startCol + 1) / 7) * 100;
+      const topPx    = DATE_H + lane * SLOT;
+      const rad = `${isStart?'4px':'0'} ${isEnd?'4px':'0'} ${isEnd?'4px':'0'} ${isStart?'4px':'0'}`;
+      const adults   = r.adults || 1;
+      const children = r.children || 0;
+      const paxTxt   = children > 0 ? `大${adults}/小${children}` : `大${adults}`;
+      const ciTimeTxt = isTimeTBD(r.checkInDatetime) ? '未定' : r.checkInDatetime.slice(11,16);
+      html += `<div class="cal-band-seg"
+        style="left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px);top:${topPx}px;height:${BAND_H}px;background:${bg};border-color:${border};border-radius:${rad};"
+        onclick="scrollToCaseInList('${r.id}')" title="${escHtml(r.guestName)} ${paxTxt} CI:${ciTimeTxt}">
+        ${isStart ? `<span class="seg-name">${escHtml(r.guestName)} ${paxTxt} ${ciTimeTxt}</span>` : ''}
+      </div>`;
+    });
+
+    // ── Row 2: 清掃  Row 3: CI ──
+    data.tasks.forEach(t => {
+      if (!t.scheduledDatetime) return;
+      const td = new Date(t.scheduledDatetime); td.setHours(0,0,0,0);
+      const tdMs = td.getTime();
+      if (tdMs < wsMs || tdMs > weMs) return;
+      const col        = Math.round((tdMs - wsMs) / 86400000);
+      const isCleaning = t.type === 'cleaning';
+      // Task rows sit below the 2 stay-band rows, using TASK_SLOT height
+      const topPx    = DATE_H + 2 * SLOT + (isCleaning ? 0 : TASK_SLOT);
+      const leftPct  = (col / 7) * 100;
+      const widthPct = (1 / 7) * 100;
+      const done       = t.completed;
+      const unassigned = !t.assignee && !t.completed;
+      let bg, border;
+      if (done)            { bg = '#dcfce7'; border = '#16a34a'; }
+      else if (unassigned) { bg = '#fecaca'; border = '#e53e3e'; }
+      else if (isCleaning) { bg = '#dbeafe'; border = '#3b82f6'; }
+      else                 { bg = '#bbf7d0'; border = '#16a34a'; }
+      const timeTxt  = isTimeTBD(t.scheduledDatetime) ? '未定' : t.scheduledDatetime.slice(11,16);
+      const labelTxt = isCleaning ? '清掃' : 'CI';
+      // Avatar 13px
+      const staff = loadStaff();
+      const sv    = t.assignee ? staff.find(x => x.name === t.assignee) : null;
+      const avatarHtml = t.assignee
+        ? (sv && sv.photo
+            ? `<img src="${sv.photo}" style="width:13px;height:13px;border-radius:50%;object-fit:cover;flex-shrink:0;">`
+            : `<span style="width:13px;height:13px;border-radius:50%;background:#c7d2fe;display:inline-flex;align-items:center;justify-content:center;font-size:7px;font-weight:700;color:#4338ca;flex-shrink:0;">${escHtml(t.assignee.slice(0,1))}</span>`)
+        : '';
+      const assignTxt = escHtml(t.assignee || '未定');
+      const res = data.reservations.find(r => r.id === t.reservationId);
+      html += `<div class="cal-band-seg"
+        style="left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px);top:${topPx}px;height:${TASK_H}px;background:${bg};border-color:${border};border-radius:4px;flex-direction:column;align-items:flex-start;justify-content:center;padding:2px 4px;gap:1px;"
+        onclick="scrollToCaseInList('${t.reservationId}')"
+        title="${res?escHtml(res.guestName):''} ${timeTxt}\n担当:${t.assignee||'未定'}">
+        <span style="font-size:8px;font-weight:700;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;">${labelTxt} ${timeTxt}</span>
+        <div style="display:flex;align-items:center;gap:2px;overflow:hidden;max-width:100%;">
+          ${avatarHtml}<span style="font-size:8px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${assignTxt}</span>
+        </div>
+      </div>`;
+    });
+
+    html += '</div>';
+  });
+
+  if (data.reservations.length === 0) {
+    html += '<div class="cal-empty">予約がありません</div>';
+  }
+
+  document.getElementById('cal-body').innerHTML = html;
+}
+
+function scrollToCaseInList(resId) {
+  switchTasksView('list');
+  setTimeout(() => {
+    const el = document.getElementById('case-' + resId);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, 80);
+}
+
+// Keep old renderTasks name for compatibility (dashboard still uses taskCard)
+let currentFilter = 'all';
+
+// ==================== RESERVATIONS ====================
+function renderReservations() {
+  const data = loadData();
+  const reservations = [...data.reservations].sort(
+    (a, b) => new Date(a.checkInDatetime) - new Date(b.checkInDatetime)
+  );
+
+  const container = document.getElementById('reservation-list');
+  if (reservations.length === 0) {
+    container.innerHTML = '<div class="empty-state">予約がありません</div>';
+    return;
+  }
+
+  container.innerHTML = reservations.map(r => {
+    const tasks = data.tasks.filter(t => t.reservationId === r.id);
+    const taskCount = tasks.length;
+    const doneCount = tasks.filter(t => t.completed).length;
+    return `
+      <div class="reservation-item">
+        <div class="reservation-guest">${escHtml(r.guestName)}</div>
+        <div class="reservation-info">
+          チェックイン：${fmtDatetime(r.checkInDatetime)}<br>
+          チェックアウト：${fmtDatetime(r.checkOutDatetime)}<br>
+          清掃開始：${fmtDatetime(r.cleaningStartDatetime)}<br>
+          タスク：${doneCount}/${taskCount} 完了
+        </div>
+        <div class="reservation-actions">
+          <button class="btn btn-red" onclick="deleteReservation('${r.id}')">予約削除</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ==================== ACTIONS ====================
+function setAssignee(taskId, value) {
+  const data = loadData();
+  const task = data.tasks.find(t => t.id === taskId);
+  if (!task) return;
+  task.assignee = value.trim();
+  saveData(data);
+
+  const activeTab = document.querySelector('.tab-content.active').id;
+  if (activeTab === 'tab-dashboard') renderDashboard();
+  else if (activeTab === 'tab-tasks') renderTasks();
+  else if (activeTab === 'tab-reservations') renderReservations();
+
+  const unassignedEl = document.getElementById('sum-unassigned');
+  if (unassignedEl) unassignedEl.textContent = data.tasks.filter(t => !t.assignee && !t.completed).length;
+}
+
+function toggleComplete(taskId, checked) {
+  const data = loadData();
+  const task = data.tasks.find(t => t.id === taskId);
+  if (task) {
+    task.completed = checked;
+    saveData(data);
+    // Re-render current view
+    const activeTab = document.querySelector('.tab-content.active').id;
+    if (activeTab === 'tab-dashboard') renderDashboard();
+    else if (activeTab === 'tab-tasks') renderTasks();
+  }
+}
+
+function deleteTask(taskId) {
+  if (!confirm('このタスクを削除しますか？')) return;
+  const data = loadData();
+  data.tasks = data.tasks.filter(t => t.id !== taskId);
+  saveData(data);
+  const activeTab = document.querySelector('.tab-content.active').id;
+  if (activeTab === 'tab-dashboard') renderDashboard();
+  else if (activeTab === 'tab-tasks') renderTasks();
+  showToast('タスクを削除しました');
+}
+
+function deleteReservation(resId) {
+  if (!confirm('この予約と関連タスクをすべて削除しますか？')) return;
+  const data = loadData();
+  data.reservations = data.reservations.filter(r => r.id !== resId);
+  data.tasks = data.tasks.filter(t => t.reservationId !== resId);
+  saveData(data);
+  const activeTab = document.querySelector('.tab-content.active').id;
+  if (activeTab === 'tab-reservations') renderReservations();
+  else if (activeTab === 'tab-tasks') renderTasks();
+  else if (activeTab === 'tab-dashboard') renderDashboard();
+  showToast('予約と関連タスクを削除しました');
+}
+
+// ==================== LINE ====================
+function showLineModal(taskId) {
+  const data = loadData();
+  const task = data.tasks.find(t => t.id === taskId);
+  if (!task) return;
+
+  const reservation = data.reservations.find(r => r.id === task.reservationId);
+
+  let msg = '';
+  const pax = reservation
+    ? `大人${reservation.adults ?? 1}名` + ((reservation.children ?? 0) > 0 ? `・子供${reservation.children}名` : '')
+    : '';
+
+  if (task.type === 'cleaning') {
+    msg = `【清掃依頼】\n`;
+    msg += `ゲスト：${task.guestName}`;
+    if (pax) msg += ` (${pax})`;
+    msg += `\n清掃開始：${fmtDatetime(task.scheduledDatetime)}\n`;
+    if (reservation) msg += `チェックアウト：${fmtDatetime(reservation.checkOutDatetime)}\n`;
+    msg += `担当者：${task.assignee || '未定'}\n\n`;
+    msg += `清掃をお願いできますか？\nご都合がよければ担当できる方はご連絡ください。`;
+  } else {
+    msg = `【チェックイン対応依頼】\n`;
+    msg += `ゲスト：${task.guestName}`;
+    if (pax) msg += ` (${pax})`;
+    msg += `\nチェックイン：${fmtDatetime(task.scheduledDatetime)}\n`;
+    if (reservation) msg += `チェックアウト：${fmtDatetime(reservation.checkOutDatetime)}\n`;
+    msg += `担当者：${task.assignee || '未定'}\n\n`;
+    msg += `チェックイン対応をお願いできますか？\nご都合がよければ担当できる方はご連絡ください。`;
+  }
+
+  document.getElementById('line-message-text').textContent = msg;
+  document.getElementById('line-modal').classList.add('open');
+}
+
+function closeModal() {
+  document.getElementById('line-modal').classList.remove('open');
+}
+
+function copyLineMessage() {
+  const text = document.getElementById('line-message-text').textContent;
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(text).then(() => {
+      showToast('コピーしました！LINEに貼り付けてください');
+      closeModal();
+    });
+  } else {
+    // fallback
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    showToast('コピーしました！LINEに貼り付けてください');
+    closeModal();
+  }
+}
+
+// ==================== URL SYNC ====================
+
+function loadUrls() {
+  return JSON.parse(localStorage.getItem('gh_ical_urls') || '[]');
+}
+
+function saveUrls(urls) {
+  localStorage.setItem('gh_ical_urls', JSON.stringify(urls));
+}
+
+function addIcalUrl() {
+  const label = document.getElementById('url-label').value.trim();
+  const url   = document.getElementById('url-value').value.trim();
+  const platform    = document.getElementById('url-platform').value;
+  const checkinTime = document.getElementById('url-checkin-time').value;
+  const checkoutTime= document.getElementById('url-checkout-time').value;
+  const cleaningTime= document.getElementById('url-cleaning-time').value;
+
+  if (!label) { showToast('名前を入力してください'); return; }
+  if (!url || !url.startsWith('http')) { showToast('正しいURLを入力してください'); return; }
+
+  const urls = loadUrls();
+  const entry = { id: uid(), label, url, platform, checkinTime, checkoutTime, cleaningTime,
+                  lastSync: null, lastSyncAdded: 0, lastSyncError: null };
+  urls.push(entry);
+  saveUrls(urls);
+
+  document.getElementById('url-label').value = '';
+  document.getElementById('url-value').value = '';
+
+  renderUrlList();
+  syncUrl(entry, true);
+}
+
+function deleteIcalUrl(id) {
+  if (!confirm('このURLを削除しますか？')) return;
+  const urls = loadUrls().filter(u => u.id !== id);
+  saveUrls(urls);
+  renderUrlList();
+  updateSyncBar();
+}
+
+function renderUrlList() {
+  const urls = loadUrls();
+  const container = document.getElementById('url-list');
+  if (!container) return;
+  if (urls.length === 0) {
+    container.innerHTML = '<div style="font-size:13px;color:#a0aec0;text-align:center;padding:12px 0;">登録済みURLはありません</div>';
+    return;
+  }
+  container.innerHTML = urls.map(u => {
+    const lastSync = u.lastSync ? fmtDatetime(u.lastSync) : '未同期';
+    const statusHtml = u.lastSyncError
+      ? `<span class="sync-result-err">エラー: ${escHtml(u.lastSyncError)}</span>`
+      : (u.lastSync ? `<span class="sync-result-ok">+${u.lastSyncAdded}件取込</span> <span>${lastSync}</span>` : '');
+    return `
+      <div class="url-item">
+        <div class="url-item-header">
+          <div>
+            ${sourceBadge(u.platform)}
+            <span class="url-item-label">${escHtml(u.label)}</span>
+          </div>
+          <div class="url-actions">
+            <button class="btn-sync" id="sync-btn-${u.id}" onclick="syncUrl(loadUrlById('${u.id}'), true)">同期</button>
+            <button class="btn btn-red" onclick="deleteIcalUrl('${u.id}')">削除</button>
+          </div>
+        </div>
+        <div class="url-item-url">${escHtml(u.url)}</div>
+        <div class="url-item-meta">
+          <span>CI ${u.checkinTime} / CO ${u.checkoutTime} / 清掃 ${u.cleaningTime}</span>
+          ${statusHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function loadUrlById(id) {
+  return loadUrls().find(u => u.id === id);
+}
+
+async function fetchIcalViaProxy(url) {
+  const proxies = [
+    `https://corsproxy.io/?url=${encodeURIComponent(url)}`,
+    `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`
+  ];
+  for (const proxyUrl of proxies) {
+    try {
+      const res = await fetch(proxyUrl, { signal: AbortSignal.timeout(15000) });
+      if (res.ok) {
+        const text = await res.text();
+        if (text.includes('BEGIN:VCALENDAR')) return text;
+      }
+    } catch (_) {}
+  }
+  throw new Error('取得失敗（ネットワーク確認またはURLを確認してください）');
+}
+
+async function syncUrl(entry, showResult) {
+  if (!entry) return;
+  const btn = document.getElementById(`sync-btn-${entry.id}`);
+  if (btn) { btn.disabled = true; btn.textContent = '同期中...'; }
+
+  try {
+    const text = await fetchIcalViaProxy(entry.url);
+    const added = importIcalText(text, entry.platform, entry.checkinTime, entry.checkoutTime, entry.cleaningTime);
+
+    const urls = loadUrls();
+    const u = urls.find(u => u.id === entry.id);
+    if (u) {
+      u.lastSync = new Date().toISOString();
+      u.lastSyncAdded = added;
+      u.lastSyncError = null;
+      saveUrls(urls);
+    }
+    if (showResult) showToast(`${entry.label}：${added}件の新規予約を取り込みました`);
+  } catch (e) {
+    const urls = loadUrls();
+    const u = urls.find(u => u.id === entry.id);
+    if (u) { u.lastSyncError = e.message; saveUrls(urls); }
+    if (showResult) showToast(`${entry.label}：同期エラー - ${e.message}`);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '同期'; }
+    renderUrlList();
+    updateSyncBar();
+    renderDashboard();
+  }
+}
+
+async function syncAll(showResult) {
+  const urls = loadUrls();
+  if (urls.length === 0) {
+    if (showResult) showToast('iCal URLが登録されていません');
+    return;
+  }
+
+  setSyncBarState('syncing', `同期中... (0/${urls.length})`);
+  const btn = document.getElementById('sync-all-btn');
+  if (btn) btn.disabled = true;
+
+  let done = 0;
+  for (const u of urls) {
+    await syncUrl(u, false);
+    done++;
+    setSyncBarState('syncing', `同期中... (${done}/${urls.length})`);
+  }
+
+  const hasError = loadUrls().some(u => u.lastSyncError);
+  setSyncBarState(hasError ? 'error' : 'ok', `最終同期: ${fmtDatetime(new Date().toISOString())}`);
+  if (btn) btn.disabled = false;
+  renderDashboard();
+  if (showResult) showToast('すべてのカレンダーを同期しました');
+}
+
+function setSyncBarState(state, msg) {
+  const dot = document.getElementById('sync-dot');
+  const msgEl = document.getElementById('sync-bar-msg');
+  if (!dot || !msgEl) return;
+  dot.className = 'sync-dot ' + (state === 'syncing' ? 'syncing' : state === 'error' ? 'error' : '');
+  msgEl.textContent = msg;
+}
+
+function updateSyncBar() {
+  const urls = loadUrls();
+  if (urls.length === 0) { setSyncBarState('idle', 'iCal未設定'); return; }
+  const hasError = urls.some(u => u.lastSyncError);
+  const lastSync = urls.filter(u => u.lastSync).sort((a,b) => b.lastSync.localeCompare(a.lastSync))[0];
+  if (hasError) setSyncBarState('error', '同期エラーあり — 確認してください');
+  else if (lastSync) setSyncBarState('ok', `最終同期: ${fmtDatetime(lastSync.lastSync)}`);
+  else setSyncBarState('idle', `${urls.length}件のURL登録済み（未同期）`);
+}
+
+// Silently import all new events from iCal text, return count of added
+function importIcalText(text, platform, checkinTime, checkoutTime, cleaningTime) {
+  const source = platform || detectSource(text);
+  const icalEvents = parseIcalText(text);
+  const data = loadData();
+  let added = 0;
+
+  for (const props of icalEvents) {
+    const icalUid = props['UID'] ? props['UID'].value : null;
+    const dtstart = icalDateToISO(props['DTSTART'], checkinTime || '15:00');
+    const dtend   = icalDateToISO(props['DTEND'],   checkoutTime || '11:00');
+    if (!dtstart || !dtend) continue;
+
+    const summary = props['SUMMARY'] ? props['SUMMARY'].value : '';
+    if (/not available|blocked|unavailable|maintenance|closed/i.test(summary)) continue;
+
+    const isDuplicate = data.reservations.some(r =>
+      (icalUid && r.icalUid === icalUid) ||
+      (r.checkInDatetime === dtstart && r.checkOutDatetime === dtend)
+    );
+    if (isDuplicate) continue;
+
+    const guestName = extractGuestName(props, source);
+    const checkoutDate = dtend.slice(0, 10);
+    const cleaningDatetime = `${checkoutDate}T${cleaningTime || '11:00'}`;
+
+    const resId = uid();
+    data.reservations.push({ id: resId, guestName, checkInDatetime: dtstart,
+      checkOutDatetime: dtend, cleaningStartDatetime: cleaningDatetime,
+      icalUid, source, createdAt: new Date().toISOString() });
+    data.tasks.push(
+      { id: uid(), reservationId: resId, type: 'cleaning', guestName,
+        scheduledDatetime: cleaningDatetime, assignee: '', completed: false, createdAt: new Date().toISOString() },
+      { id: uid(), reservationId: resId, type: 'checkin',  guestName,
+        scheduledDatetime: dtstart, assignee: '', completed: false, createdAt: new Date().toISOString() }
+    );
+    added++;
+  }
+
+  if (added > 0) saveData(data);
+  return added;
+}
+
+function toggleCollapse(id) {
+  const body = document.getElementById(id + '-body');
+  const arrow = document.getElementById(id + '-arrow');
+  if (!body) return;
+  const isOpen = body.style.display !== 'none';
+  body.style.display = isOpen ? 'none' : '';
+  if (arrow) arrow.classList.toggle('open', !isOpen);
+}
+
+// ==================== iCAL ====================
+
+function showGuide(platform, btn) {
+  document.querySelectorAll('.platform-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('guide-airbnb').style.display = platform === 'airbnb' ? '' : 'none';
+  document.getElementById('guide-booking').style.display = platform === 'booking' ? '' : 'none';
+}
+
+// Unfold iCal lines and split into key:value pairs
+function parseIcalText(text) {
+  // Normalize line endings
+  text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  // Unfold (continuation lines start with space or tab)
+  text = text.replace(/\n[ \t]/g, '');
+
+  const events = [];
+  const blocks = text.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/gi) || [];
+
+  for (const block of blocks) {
+    const lines = block.split('\n');
+    const props = {};
+    for (const line of lines) {
+      const colonIdx = line.indexOf(':');
+      if (colonIdx === -1) continue;
+      const rawKey = line.slice(0, colonIdx);
+      const value = line.slice(colonIdx + 1).trim();
+      // Strip params (e.g. DTSTART;VALUE=DATE or DTSTART;TZID=...)
+      const semiIdx = rawKey.indexOf(';');
+      const baseKey = (semiIdx !== -1 ? rawKey.slice(0, semiIdx) : rawKey).toUpperCase();
+      const params = semiIdx !== -1 ? rawKey.slice(semiIdx + 1).toUpperCase() : '';
+      props[baseKey] = { value, params };
+    }
+    events.push(props);
+  }
+  return events;
+}
+
+function icalDateToISO(prop, defaultTime) {
+  if (!prop) return null;
+  const { value, params } = prop;
+  // Date-only: 20240315
+  if (params.includes('VALUE=DATE') || /^\d{8}$/.test(value)) {
+    const y = value.slice(0, 4);
+    const m = value.slice(4, 6);
+    const d = value.slice(6, 8);
+    return `${y}-${m}-${d}T${defaultTime}`;
+  }
+  // Datetime: 20240315T150000 or 20240315T150000Z
+  if (/^\d{8}T\d{6}/.test(value)) {
+    const y = value.slice(0, 4);
+    const mo = value.slice(4, 6);
+    const d = value.slice(6, 8);
+    const h = value.slice(9, 11);
+    const mi = value.slice(11, 13);
+    return `${y}-${mo}-${d}T${h}:${mi}`;
+  }
+  return null;
+}
+
+function extractGuestName(props, source) {
+  const summary = props['SUMMARY'] ? props['SUMMARY'].value : '';
+  const desc = props['DESCRIPTION'] ? props['DESCRIPTION'].value : '';
+
+  // Airbnb: SUMMARY is often "Airbnb (XXXXXX)" or the guest name
+  if (source === 'airbnb') {
+    // Try description for name patterns
+    const nameMatch = desc.match(/(?:Guest name:|Name:|氏名：?)\s*([^\n\\]+)/i);
+    if (nameMatch) return nameMatch[1].trim();
+    // Summary might be the name if not a reservation code pattern
+    if (summary && !/airbnb/i.test(summary) && !/reserved/i.test(summary)) return summary;
+    // Fall back to "Airbnb予約 (code)"
+    const codeMatch = summary.match(/\(([^)]+)\)/);
+    if (codeMatch) return `Airbnb予約 (${codeMatch[1]})`;
+    return summary || 'Airbnb予約';
+  }
+
+  if (source === 'booking') {
+    const nameMatch = desc.match(/(?:Guest name:|Name:|氏名：?)\s*([^\n\\]+)/i);
+    if (nameMatch) return nameMatch[1].trim();
+    if (summary && !/booking/i.test(summary)) return summary;
+    return summary || 'Booking.com予約';
+  }
+
+  return summary || '予約';
+}
+
+function detectSource(text) {
+  const lower = text.toLowerCase();
+  if (lower.includes('airbnb')) return 'airbnb';
+  if (lower.includes('booking.com') || lower.includes('booking_com')) return 'booking';
+  return 'other';
+}
+
+// Parsed preview events (module-level)
+let parsedIcalEvents = [];
+
+function parseAndPreviewIcal() {
+  const raw = document.getElementById('ical-input').value.trim();
+  if (!raw) { showToast('iCalテキストを貼り付けてください'); return; }
+  if (!raw.includes('BEGIN:VCALENDAR') && !raw.includes('BEGIN:VEVENT')) {
+    showToast('iCal形式のテキストではありません');
+    return;
+  }
+
+  const checkinTime = document.getElementById('ical-checkin-time').value || '15:00';
+  const checkoutTime = document.getElementById('ical-checkout-time').value || '11:00';
+  const cleaningTime = document.getElementById('ical-cleaning-time').value || '11:00';
+
+  const source = detectSource(raw);
+  const icalEvents = parseIcalText(raw);
+
+  const data = loadData();
+
+  parsedIcalEvents = [];
+
+  for (const props of icalEvents) {
+    const uid = props['UID'] ? props['UID'].value : null;
+    const dtstart = icalDateToISO(props['DTSTART'], checkinTime);
+    const dtend = icalDateToISO(props['DTEND'], checkoutTime);
+
+    if (!dtstart || !dtend) continue;
+
+    // Skip blocked/unavailable events (no guest info, just "Not available" etc.)
+    const summary = props['SUMMARY'] ? props['SUMMARY'].value : '';
+    if (/not available|blocked|unavailable|maintenance|closed/i.test(summary)) continue;
+
+    const guestName = extractGuestName(props, source);
+    const checkoutDate = dtend.slice(0, 10);
+    const cleaningDatetime = `${checkoutDate}T${cleaningTime}`;
+
+    // Duplicate check: same UID or same checkin+checkout+guest
+    const isDuplicate = data.reservations.some(r =>
+      (uid && r.icalUid === uid) ||
+      (r.checkInDatetime === dtstart && r.checkOutDatetime === dtend)
+    );
+
+    parsedIcalEvents.push({
+      uid,
+      guestName,
+      checkInDatetime: dtstart,
+      checkOutDatetime: dtend,
+      cleaningStartDatetime: cleaningDatetime,
+      source,
+      isDuplicate
+    });
+  }
+
+  if (parsedIcalEvents.length === 0) {
+    showToast('取り込める予約イベントが見つかりませんでした');
+    return;
+  }
+
+  renderIcalPreview();
+  document.getElementById('ical-preview').style.display = '';
+}
+
+function sourceBadge(source) {
+  if (source === 'airbnb') return '<span class="source-badge source-airbnb">Airbnb</span>';
+  if (source === 'booking') return '<span class="source-badge source-booking">Booking.com</span>';
+  return '<span class="source-badge source-other">その他</span>';
+}
+
+function renderIcalPreview() {
+  const list = document.getElementById('ical-preview-list');
+  list.innerHTML = parsedIcalEvents.map((ev, i) => `
+    <div class="preview-event ${ev.isDuplicate ? 'duplicate' : ''}">
+      <input type="checkbox" id="ical-ev-${i}" ${ev.isDuplicate ? '' : 'checked'}
+        onchange="updateIcalCount()" style="margin-top:2px;width:18px;height:18px;accent-color:#2b6cb0;flex-shrink:0;">
+      <div class="preview-event-info">
+        <div class="preview-event-name">
+          ${escHtml(ev.guestName)}
+          ${sourceBadge(ev.source)}
+          ${ev.isDuplicate ? '<span class="dup-badge">取込済み</span>' : ''}
+        </div>
+        <div class="preview-event-dates">
+          チェックイン：${fmtDatetime(ev.checkInDatetime)}<br>
+          チェックアウト：${fmtDatetime(ev.checkOutDatetime)}<br>
+          清掃開始：${fmtDatetime(ev.cleaningStartDatetime)}
+        </div>
+      </div>
+    </div>
+  `).join('');
+  updateIcalCount();
+}
+
+function updateIcalCount() {
+  const checked = parsedIcalEvents.filter((_, i) =>
+    document.getElementById(`ical-ev-${i}`)?.checked
+  ).length;
+  document.getElementById('ical-select-count').textContent = `${checked}件選択中`;
+}
+
+function importIcalEvents() {
+  const data = loadData();
+  let count = 0;
+
+  parsedIcalEvents.forEach((ev, i) => {
+    const cb = document.getElementById(`ical-ev-${i}`);
+    if (!cb || !cb.checked) return;
+
+    const resId = uid();
+    const reservation = {
+      id: resId,
+      guestName: ev.guestName,
+      checkInDatetime: ev.checkInDatetime,
+      checkOutDatetime: ev.checkOutDatetime,
+      cleaningStartDatetime: ev.cleaningStartDatetime,
+      icalUid: ev.uid || null,
+      source: ev.source,
+      createdAt: new Date().toISOString()
+    };
+
+    const cleaningTask = {
+      id: uid(), reservationId: resId, type: 'cleaning',
+      guestName: ev.guestName, scheduledDatetime: ev.cleaningStartDatetime,
+      assignee: '', completed: false, createdAt: new Date().toISOString()
+    };
+
+    const checkinTask = {
+      id: uid(), reservationId: resId, type: 'checkin',
+      guestName: ev.guestName, scheduledDatetime: ev.checkInDatetime,
+      assignee: '', completed: false, createdAt: new Date().toISOString()
+    };
+
+    data.reservations.push(reservation);
+    data.tasks.push(cleaningTask, checkinTask);
+    count++;
+  });
+
+  if (count === 0) { showToast('取り込む予約が選択されていません'); return; }
+
+  saveData(data);
+  document.getElementById('ical-input').value = '';
+  document.getElementById('ical-preview').style.display = 'none';
+  parsedIcalEvents = [];
+
+  showToast(`${count}件の予約を取り込み、タスクを${count * 2}件作成しました`);
+  showTab('dashboard');
+}
+
+// ==================== RESERVATION FIELDS EDIT ====================
+
+function updateResPax(resId, field, value) {
+  const data = loadData();
+  const res = data.reservations.find(r => r.id === resId);
+  if (!res) return;
+  res[field] = parseInt(value) || 0;
+  saveData(data);
+}
+
+// ==================== DATETIME CONSTRAINT HELPERS ====================
+
+function ciDateStr(dt) {
+  return dt ? dt.slice(0, 10) : '';
+}
+
+// Generate <option> tags for time select (10-min steps)
+function timeOptions(minT, maxT, selected) {
+  let html = '';
+  for (let h = 0; h < 24; h++) {
+    for (let m = 0; m < 60; m += 10) {
+      const t = `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+      if (t < minT || t > maxT) continue;
+      html += `<option value="${t}"${t === selected ? ' selected' : ''}>${t}</option>`;
+    }
+  }
+  return html;
+}
+// CI time options with "未定" at top
+function ciTimeOptions(selected) {
+  const isTBD = !selected || selected === '00:00';
+  let html = `<option value=""${isTBD ? ' selected' : ''}>未定</option>`;
+  html += timeOptions('15:00', '20:00', isTBD ? '' : selected);
+  return html;
+}
+
+// Update one part (date or time) of a reservation datetime field
+function updateResDtPart(resId, field, part, value) {
+  const data = loadData();
+  const res  = data.reservations.find(r => r.id === resId);
+  if (!res) return;
+  const cur  = res[field] ? res[field].slice(0, 16) : '';
+  const date = part === 'date' ? value : cur.slice(0, 10);
+  // Empty time value = 未定 (store as T00:00 sentinel)
+  const time = part === 'time' ? (value || '00:00') : (cur.slice(11, 16) || '00:00');
+  if (!date) return;
+  updateResDt(resId, field, `${date}T${time}`);
+}
+
+function cleaningMinDt(checkoutDt) {
+  if (!checkoutDt) return '';
+  return checkoutDt.slice(0, 10) + 'T10:00';
+}
+
+function cleaningMaxDt(resId, data) {
+  const res = data.reservations.find(r => r.id === resId);
+  if (!res) return '';
+  const nextRes = data.reservations
+    .filter(r => r.id !== resId && r.checkInDatetime > res.checkOutDatetime)
+    .sort((a, b) => a.checkInDatetime.localeCompare(b.checkInDatetime))[0];
+  return nextRes ? nextRes.checkInDatetime.slice(0, 10) + 'T14:00' : '';
+}
+
+function validateCiDt(dt) {
+  if (!dt || isTimeTBD(dt)) return null; // 未定 is always valid
+  const date = dt.slice(0, 10);
+  if (dt < date + 'T15:00' || dt > date + 'T20:00')
+    return `CI対応は ${date} の 15:00〜20:00 の間で設定してください`;
+  return null;
+}
+
+function validateCleaningDt(dt, checkoutDt, maxDt) {
+  if (!dt || !checkoutDt) return null;
+  const min = checkoutDt.slice(0, 10) + 'T10:00';
+  if (dt < min)
+    return `清掃はCO日(${checkoutDt.slice(0,10)})の 10:00 以降に設定してください`;
+  if (maxDt && dt > maxDt)
+    return `清掃は次回CI日(${maxDt.slice(0,10)})の 14:00 までに設定してください`;
+  return null;
+}
+
+function dtWarningsHtml(reservation) {
+  const data   = loadData();
+  const ciWarn = validateCiDt(toDatetimeLocal(reservation.checkInDatetime));
+  const maxDt  = cleaningMaxDt(reservation.id, data);
+  const clWarn = validateCleaningDt(
+    toDatetimeLocal(reservation.cleaningStartDatetime),
+    reservation.checkOutDatetime,
+    maxDt
+  );
+  if (!ciWarn && !clWarn) return '';
+  const lines = [ciWarn, clWarn].filter(Boolean)
+    .map(m => `<div>⚠ ${escHtml(m)}</div>`).join('');
+  return `<div style="background:#fffbeb;border-left:3px solid #f59e0b;padding:8px 14px;font-size:11px;font-weight:600;color:#92400e;line-height:1.7;">${lines}</div>`;
+}
+
+// ==================== RESERVATION DATE EDIT ====================
+
+// Convert stored datetime string to datetime-local input format (YYYY-MM-DDTHH:mm)
+function toDatetimeLocal(str) {
+  if (!str) return '';
+  // Already in YYYY-MM-DDTHH:mm format from datetime-local inputs
+  // Strip seconds if present
+  return str.slice(0, 16);
+}
+
+
+function updateResDt(resId, field, value) {
+  if (!value) return;
+  const data = loadData();
+  const res = data.reservations.find(r => r.id === resId);
+  if (!res) return;
+
+  // Validate before saving
+  if (field === 'checkInDatetime') {
+    const err = validateCiDt(value);
+    if (err) { showToast('⚠ ' + err); return; }
+  }
+  if (field === 'cleaningStartDatetime') {
+    const maxDt = cleaningMaxDt(resId, data);
+    const err = validateCleaningDt(value, res.checkOutDatetime, maxDt);
+    if (err) { showToast('⚠ ' + err); return; }
+  }
+
+  res[field] = value;
+
+  // Sync related task's scheduledDatetime
+  if (field === 'checkInDatetime') {
+    const t = data.tasks.find(t => t.reservationId === resId && t.type === 'checkin');
+    if (t) { t.scheduledDatetime = value; t.guestName = res.guestName; }
+  }
+  if (field === 'cleaningStartDatetime') {
+    const t = data.tasks.find(t => t.reservationId === resId && t.type === 'cleaning');
+    if (t) { t.scheduledDatetime = value; }
+  }
+
+  saveData(data);
+
+  if (tasksViewMode === 'calendar') renderCalendar();
+  if (document.getElementById('tab-dashboard').classList.contains('active')) renderDashboard();
+}
+
+// ==================== UTILS ====================
+function escHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+let toastTimer;
+function showToast(msg) {
+  const toast = document.getElementById('toast');
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 2800);
+}
+
+// Close modal on overlay click
+document.getElementById('line-modal').addEventListener('click', function(e) {
+  if (e.target === this) closeModal();
+});
+
+
+// ==================== PASSWORD ====================
+const DEFAULT_PASSWORD = 'yumejikyoto';
+
+function checkPassword() {
+  const pw = document.getElementById('pw-input').value;
+  const stored = localStorage.getItem('gh_password') || DEFAULT_PASSWORD;
+  if (pw === stored) {
+    sessionStorage.setItem('gh_auth', '1');
+    document.getElementById('pw-overlay').style.display = 'none';
+  } else {
+    document.getElementById('pw-error').style.display = 'block';
+    document.getElementById('pw-input').value = '';
+    document.getElementById('pw-input').focus();
+  }
+}
+
+function changePassword() {
+  const current = document.getElementById('pw-current').value;
+  const newPw   = document.getElementById('pw-new').value;
+  const confirm = document.getElementById('pw-confirm').value;
+  const stored  = localStorage.getItem('gh_password') || DEFAULT_PASSWORD;
+  if (current !== stored) { showToast('現在のパスワードが違います'); return; }
+  if (!newPw) { showToast('新しいパスワードを入力してください'); return; }
+  if (newPw !== confirm) { showToast('確認用パスワードが一致しません'); return; }
+  localStorage.setItem('gh_password', newPw);
+  document.getElementById('pw-current').value = '';
+  document.getElementById('pw-new').value = '';
+  document.getElementById('pw-confirm').value = '';
+  showToast('パスワードを変更しました');
+}
+
+// ==================== STAFF ====================
+let pendingStaffPhoto = null;
+
+// Resize image to max 48px square, JPEG 0.55 quality → ~1-2KB base64, safe for GS cell limit
+function compressImage(dataUrl) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      const MAX = 48;
+      const ratio = Math.min(MAX / img.width, MAX / img.height, 1);
+      const canvas = document.createElement('canvas');
+      canvas.width  = Math.round(img.width  * ratio);
+      canvas.height = Math.round(img.height * ratio);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.55));
+    };
+    img.src = dataUrl;
+  });
+}
+
+// Re-compress any oversized photos already in localStorage
+async function migrateStaffPhotos() {
+  const staff = loadStaff();
+  let changed = false;
+  for (const s of staff) {
+    if (s.photo && s.photo.length > 4000) {
+      s.photo = await compressImage(s.photo);
+      changed = true;
+    }
+  }
+  if (changed) saveStaff(staff);
+}
+
+function previewStaffPhoto(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async e => {
+    const compressed = await compressImage(e.target.result);
+    pendingStaffPhoto = compressed;
+    const preview = document.getElementById('staff-photo-preview');
+    preview.innerHTML = `<img src="${compressed}" style="width:48px;height:48px;border-radius:50%;object-fit:cover;">`;
+  };
+  reader.readAsDataURL(file);
+}
+
+function addStaff() {
+  const name = document.getElementById('staff-name-input').value.trim();
+  if (!name) { showToast('名前を入力してください'); return; }
+  const staff = loadStaff();
+  if (staff.find(s => s.name === name)) { showToast('同じ名前のスタッフが既に存在します'); return; }
+  staff.push({ id: uid(), name, photo: pendingStaffPhoto || null });
+  saveStaff(staff);
+  document.getElementById('staff-name-input').value = '';
+  document.getElementById('staff-photo-input').value = '';
+  document.getElementById('staff-photo-preview').innerHTML = '👤';
+  pendingStaffPhoto = null;
+  renderStaffList();
+  showToast('スタッフを追加しました');
+}
+
+function deleteStaff(id) {
+  const staff = loadStaff().filter(s => s.id !== id);
+  saveStaff(staff);
+  renderStaffList();
+  showToast('スタッフを削除しました');
+}
+
+function renderStaffList() {
+  const staff = loadStaff();
+  const el = document.getElementById('staff-list');
+  if (!el) return;
+  if (staff.length === 0) {
+    el.innerHTML = '<p style="text-align:center;color:var(--text-muted);font-size:13px;padding:20px 0;">スタッフが登録されていません</p>';
+    return;
+  }
+  el.innerHTML = staff.map(s => `
+    <div style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--card);border-radius:10px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.05);">
+      ${s.photo
+        ? `<img src="${s.photo}" style="width:44px;height:44px;border-radius:50%;object-fit:cover;flex-shrink:0;">`
+        : `<span style="width:44px;height:44px;border-radius:50%;background:#c7d2fe;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;color:#4338ca;flex-shrink:0;">${escHtml(s.name.slice(0,1))}</span>`
+      }
+      <span style="flex:1;font-size:15px;font-weight:600;">${escHtml(s.name)}</span>
+      <button class="btn btn-red" style="padding:4px 10px;font-size:12px;" onclick="deleteStaff('${s.id}')">削除</button>
+    </div>
+  `).join('');
+}
+
+// ==================== GOOGLE SHEETS ====================
+let gsUrl = null;
+
+function saveData(data) {
+  localStorage.setItem('gh_reservations', JSON.stringify(data.reservations));
+  localStorage.setItem('gh_tasks',        JSON.stringify(data.tasks));
+  if (gsUrl) postToGS({ ...data, staff: loadStaff() });
+}
+
+function postToGS(payload) {
+  const body = JSON.stringify(payload);
+  if (body.length > 45000) {
+    showToast('⚠ データが大きすぎます。スタッフ写真を削除・再登録してください（' + Math.round(body.length/1000) + 'KB）');
+    return;
+  }
+  fetch(gsUrl, { method: 'POST', body }).catch(e => {
+    showToast('⚠ GS保存エラー: ' + e.message);
+  });
+}
+
+async function syncFromGS() {
+  if (!gsUrl) return;
+  setGsStatus('syncing', '同期中...');
+  try {
+    const res = await fetch(gsUrl + '?nocache=' + Date.now(), { signal: AbortSignal.timeout(15000) });
+    const data = await res.json();
+    localStorage.setItem('gh_reservations', JSON.stringify(data.reservations || []));
+    localStorage.setItem('gh_tasks',        JSON.stringify(data.tasks || []));
+    if (data.staff) localStorage.setItem('gh_staff', JSON.stringify(data.staff));
+    const t = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+    setGsStatus('connected', '同期済み — ' + t);
+    const active = document.querySelector('.tab-content.active')?.id;
+    if (active === 'tab-dashboard')        renderDashboard();
+    else if (active === 'tab-tasks')       renderTasks();
+    else if (active === 'tab-reservations')renderReservations();
+    else if (active === 'tab-staff')       renderStaffList();
+  } catch(e) {
+    setGsStatus('error', '同期エラー: ' + e.message);
+  }
+}
+
+function connectGS() {
+  const url = document.getElementById('gs-url-input').value.trim();
+  if (!url.startsWith('https://')) { showToast('URLを入力してください'); return; }
+  gsUrl = url;
+  localStorage.setItem('gh_gs_url', url);
+  showToast('接続しています...');
+  syncFromGS();
+}
+
+function disconnectGS() {
+  gsUrl = null;
+  localStorage.removeItem('gh_gs_url');
+  setGsStatus('idle', '未接続 — Google スプレッドシート未設定');
+  document.getElementById('gs-url-input').value = '';
+  showToast('接続を切断しました');
+}
+
+function setGsStatus(state, msg) {
+  const bar = document.getElementById('gs-status-bar');
+  const dot = document.getElementById('gs-dot');
+  const txt = document.getElementById('gs-status-msg');
+  if (!bar) return;
+  bar.className = 'gs-status ' + (state === 'connected' ? 'connected' : state === 'syncing' ? 'syncing' : state === 'error' ? 'error' : '');
+  dot.className = 'gs-dot ' + state;
+  txt.textContent = msg;
+}
+
+function renderSettings() {
+  const saved = localStorage.getItem('gh_gs_url');
+  if (saved) document.getElementById('gs-url-input').value = saved;
+}
+
+// ==================== DATA EXPORT / IMPORT ====================
+function exportData() {
+  const data = loadData();
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `guesthouse_backup_${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  showToast('エクスポートしました');
+}
+
+function importData(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!data.reservations || !data.tasks) throw new Error('形式が不正です');
+      if (!confirm(`予約${data.reservations.length}件、タスク${data.tasks.length}件を取り込みます。現在のデータは上書きされます。よろしいですか？`)) return;
+      saveData(data);
+      renderDashboard();
+      showToast('インポートしました');
+    } catch(err) { showToast('インポート失敗: ' + err.message); }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+// ==================== INIT ====================
+
+// Password gate
+(function() {
+  if (!sessionStorage.getItem('gh_auth')) {
+    document.getElementById('pw-overlay').style.display = 'flex';
+  } else {
+    document.getElementById('pw-overlay').style.display = 'none';
+  }
+})();
+
+renderDashboard();
+updateSyncBar();
+initFormTimeSelects();
+migrateStaffPhotos(); // re-compress any oversized existing photos
+
+// Google Sheets 自動接続
+(function() {
+  const DEFAULT_GS_URL = 'https://script.google.com/macros/s/AKfycbw4FgryNHxv17Ow8ln_SETQRYMgJLhmA4vvPKNhTKuKvz0j5V60pGO371AMl_5TVCAE/exec';
+  const saved = localStorage.getItem('gh_gs_url') || DEFAULT_GS_URL;
+  gsUrl = saved;
+  if (!localStorage.getItem('gh_gs_url')) localStorage.setItem('gh_gs_url', DEFAULT_GS_URL);
+  syncFromGS();
+})();
+
+// iCal自動同期（URL登録済みの場合）
+if (loadUrls().length > 0) syncAll(false);
+</script>
+</body>
+</html>
